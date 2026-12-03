@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <title>Mijn Schaakanalyse – instellingen</title>
+  <style>
+    body { font: 14px/1.45 "Segoe UI", system-ui, sans-serif; margin: 16px; min-width: 380px; color: #222; }
+    label { display: flex; gap: 8px; align-items: center; margin: 10px 0; }
+    input[type=text] { flex: 1; padding: 6px 8px; font: inherit; }
+    .muted { color: #777; font-size: 12.5px; }
+    details { margin-top: 14px; }
+    #saved { color: #45753c; font-weight: 700; margin-left: 8px; }
+  </style>
+</head>
+<body>
+  <label><input type="checkbox" id="intercept"> Game Review-knop op chess.com opent Mijn Schaakanalyse</label>
+  <div class="muted">Tip: houd Alt ingedrukt bij het klikken als je toch de gewone chess.com-review wilt.</div>
+  <details>
+    <summary>Geavanceerd</summary>
+    <label>App-adres <input type="text" id="appUrl" placeholder="https://grounddeck.github.io/schaakanalyse/"></label>
+    <div class="muted">Leeg laten voor de online app. Voor testen kan hier bijvoorbeeld http://localhost:8765/ staan.</div>
+  </details>
+  <p><button id="save">Opslaan</button><span id="saved"></span></p>
+  <script src="options.js"></script>
+</body>
+</html>

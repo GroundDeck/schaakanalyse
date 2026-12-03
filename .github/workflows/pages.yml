@@ -1,0 +1,38 @@
+# Zet de app online via GitHub Pages bij elke push naar main. Iedereen die de online app gebruikt,
+# heeft daarmee binnen een paar minuten de nieuwste versie (geen update nodig).
+# Staat uit tot de repository-variabele PAGES_ENABLED op "true" staat (Pages vereist een openbare repo op het gratis plan).
+name: Website
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    if: vars.PAGES_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Site samenstellen (alleen de app, niet de extensies)
+        run: |
+          mkdir -p _site
+          cp -r index.html LICENSE css data icons js lib vendor _site/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -2,7 +2,10 @@
 import { toRecord, plyCount } from '../lib/chesscom.js';
 
 export const IS_EXTENSION = typeof chrome !== 'undefined' && !!chrome.runtime?.id;
-export const IS_SERVER = !IS_EXTENSION && location.protocol.startsWith('http');
+// lokaal = de kleine server in de schaakmap (node tools/server.js); online = de website (GitHub Pages)
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+export const IS_SERVER = !IS_EXTENSION && location.protocol.startsWith('http') && LOCAL_HOSTS.includes(location.hostname);
+export const IS_WEB = !IS_EXTENSION && !IS_SERVER && location.protocol.startsWith('http');
 
 // ---------- instellingen ----------
 const DEFAULTS = { user: '', depth: 14, showBest: true, intercept: true, sound: true, training: null };
@@ -101,6 +104,23 @@ export async function fullAnalyses() {
   return out;
 }
 
+// Back-up: al je analyses + trainingsvoortgang in één bestand (om te verhuizen naar een andere browser/computer)
+export async function exportBackup() {
+  return { app: 'schaakanalyse', version: 1, exported: new Date().toISOString(), user: setting('user'), training: setting('training'), analyses: await fullAnalyses() };
+}
+export async function importBackup(data) {
+  if (!data || data.app !== 'schaakanalyse' || !Array.isArray(data.analyses)) throw new Error('Dit is geen back-up van Mijn Schaakanalyse.');
+  let n = 0;
+  for (const a of data.analyses) {
+    if (!a?.id || !a.pgn || !a.positions || !/^[\w-]+$/.test(a.id)) continue;
+    await saveAnalysis(a);
+    n++;
+  }
+  if (data.training && !setting('training')) setSetting('training', data.training);
+  if (data.user && !setting('user')) setSetting('user', data.user);
+  return n;
+}
+
 // Gebruikersnaam raden uit eerdere analyses (handig bij de eerste keer openen)
 export async function guessUser() {
   const count = new Map();
@@ -113,25 +133,27 @@ export async function guessUser() {
 
 // ---------- chess.com Public API ----------
 const API = 'https://api.chess.com/pub/player';
-async function getJson(url) {
-  const r = await fetch(url);
+async function getJson(url, timeoutMs = 20000) {
+  const r = await fetch(url, AbortSignal.timeout ? { signal: AbortSignal.timeout(timeoutMs) } : {});
   if (!r.ok) throw new Error(`chess.com gaf ${r.status} voor ${url}`);
   return r.json();
 }
-export async function archives(user) {
-  const j = await getJson(`${API}/${encodeURIComponent(user.toLowerCase())}/games/archives`);
+export async function archives(user, timeoutMs) {
+  const j = await getJson(`${API}/${encodeURIComponent(user.toLowerCase())}/games/archives`, timeoutMs);
   return j.archives || [];
 }
-export async function monthGames(url) {
-  const j = await getJson(url);
+export async function monthGames(url, timeoutMs) {
+  const j = await getJson(url, timeoutMs);
   return j.games || [];
 }
 
-export async function recentGames(user, months = 1, skip = 0) {
-  const list = (await archives(user)).reverse().slice(skip, skip + months);
+// Partijen van de laatste maanden (maanden tegelijk ophalen = sneller).
+export async function recentGames(user, months = 1, skip = 0, timeoutMs = 20000) {
+  const list = (await archives(user, timeoutMs)).reverse().slice(skip, skip + months);
   const out = [];
-  for (const url of list) {
-    for (const g of await monthGames(url)) {
+  const perMonth = await Promise.all(list.map(url => monthGames(url, timeoutMs)));
+  for (const games of perMonth) {
+    for (const g of games) {
       if (g.rules !== 'chess') continue;
       const rec = toRecord(g, user);
       rec.plies = plyCount(g.pgn);

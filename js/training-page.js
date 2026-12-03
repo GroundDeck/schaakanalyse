@@ -8,7 +8,8 @@ import { ICON } from './icons.js';
 import { MODULES, moduleById, buildPuzzlesAsync, recommend, randomEndgame, kingMoves } from '../lib/training.js';
 import { explainCandidate, candidateClass } from '../lib/explain-move.js';
 import { PIECE_NAME } from '../lib/game.js';
-import { createEngine, LiveAnalyser } from './engine-web.js';
+import { createEngine, createEnginePool, poolSize, LiveAnalyser } from './engine-web.js';
+import { analyseGameRecord } from '../lib/analyse-game.js';
 import { playSound, playMove, soundEnabled } from './sound.js';
 
 const esc = s => escRaw(figText(s));
@@ -109,6 +110,7 @@ async function renderOverview(root) {
   root.innerHTML = `<div class="home training">
     <h1>Training</h1>
     <div class="muted">Oefeningen uit je eigen partijen en de basis-eindspelen. De app kiest wat je het meest helpt, op basis van je laatste ${games || 'partijen'}${games ? ' partijen' : ''}.</div>
+    <div id="tr-new"></div>
     <div class="card rec-card">
       <div class="rec-label">${ICON.target} Aanbevolen voor jou</div>
       <div class="rec-main">
@@ -127,8 +129,53 @@ async function renderOverview(root) {
         <div class="mod-stat">${esc(statLine(m))}</div>
       </a>`).join('')}
     </div>
-    <p class="muted small" style="margin-top:14px">Hoe kiest de app? Hij telt in je laatste partijen hoe vaak je pat zette terwijl je gewonnen stond, stukken liet hangen, gratis materiaal liet liggen en mat miste. Wat het vaakst misgaat (vergeleken met een haalbaar doel) komt bovenaan. Oefen je ergens veel op, dan schuift de volgende vanzelf naar boven.</p>
+    <p class="muted small" style="margin-top:14px">Hoe kiest de app? Hij telt in je laatste partijen hoe vaak je pat zette terwijl je gewonnen stond, stukken liet hangen, gratis materiaal liet liggen en mat miste. Wat het vaakst misgaat (vergeleken met een haalbaar doel) komt bovenaan. Oefen je ergens veel op, dan schuift de volgende vanzelf naar boven. Dit wordt elke keer opnieuw uitgerekend uit je geanalyseerde partijen: nieuwe fouten geven vanzelf nieuwe oefeningen, ook zonder update van de app.</p>
   </div>`;
+  checkNewGames(root, data);
+}
+
+// Nieuwe partijen die nog niet geanalyseerd zijn? Dan kun je ze hier in één keer laten analyseren,
+// zodat hun fouten meetellen in de aanbeveling en de oefeningen.
+async function checkNewGames(root, data) {
+  const box = $('#tr-new', root);
+  const user = store.setting('user');
+  if (!box || !user) return;
+  let recent;
+  try { recent = await store.recentGames(user, 1, 0, 12000); } catch { return; }
+  const have = new Set(data.analyses.map(a => a.id));
+  const todo = recent.filter(g => !have.has(g.id) && g.pgn && (g.plies || 0) >= 6 && ['win', 'loss', 'draw'].includes(g.outcome)).slice(0, 10);
+  if (!box.isConnected || !todo.length) return;
+  box.innerHTML = `<div class="card new-games"><div><b>${todo.length} ${todo.length === 1 ? 'nieuwe partij' : 'nieuwe partijen'}</b> nog niet geanalyseerd. Analyseer ze, dan tellen de fouten daaruit mee in je oefeningen en de aanbeveling.</div><button class="btn btn-small btn-green">Analyseer nu</button></div>`;
+  $('button', box).addEventListener('click', () => analyseBatch(root, box, todo));
+}
+
+async function analyseBatch(root, box, todo) {
+  box.innerHTML = '<div class="card new-games"><div style="flex:1"><b>Analyseren…</b> <span class="muted" id="nb-txt">engines starten</span><div class="progress"><div style="width:0%"></div></div></div></div>';
+  const txt = $('#nb-txt', box);
+  const bar = $('.progress > div', box);
+  let engines = [];
+  try {
+    engines = await createEnginePool(poolSize());
+    const openings = await store.openings();
+    for (let i = 0; i < todo.length; i++) {
+      if (!box.isConnected) break;
+      const rec = todo[i];
+      txt.textContent = `partij ${i + 1} van ${todo.length}${rec.opponent ? ` (tegen ${rec.opponent})` : ''}`;
+      const a = await analyseGameRecord(engines, rec, {
+        depth: 12, multipv: 3, movetime: 1500, openings,
+        shouldStop: () => !box.isConnected,
+        onProgress: (k, n) => { bar.style.width = `${((100 * (i + k / n)) / todo.length).toFixed(0)}%`; },
+      });
+      await store.saveAnalysis(a);
+    }
+  } catch (e) {
+    if (box.isConnected) box.innerHTML = `<div class="err">Analyse mislukt: ${esc(e.message)}</div>`;
+    return;
+  } finally {
+    engines.forEach(e => e.terminate());
+  }
+  dataCache = null;
+  if (box.isConnected) renderOverview(root);
 }
 
 // ---------- sessie ----------

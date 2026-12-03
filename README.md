@@ -1,42 +1,58 @@
 # Mijn Schaakanalyse
 
-Chrome-extensie die je **afgelopen** chess.com-partijen analyseert, zoals Game Review, maar dan gratis en met uitleg voor beginners in gewone taal (Nederlands).
+Analyse van je **afgelopen** chess.com-partijen, zoals Game Review, maar gratis en met uitleg voor beginners in gewone taal (Nederlands).
 
 - **Analyse per zet:** Stockfish 19 (lite, WASM) draait in je eigen browser. Elke zet krijgt een beoordeling (Briljant … Blunder) met uitleg, voor jou én voor je tegenstander.
-- **Goede zetten per stelling:** de beste kandidaten, met waarom ze goed zijn. Beweeg erover om ze op het bord te zien, klik om verder te spelen.
+- **Goede zetten per stelling** met de reden erbij; beweeg erover om ze op het bord te zien.
 - **Probeer opnieuw / speel vanaf hier** tegen de computer op het niveau van je tegenstander.
-- **Training:** mat met dame/toren (met pat-waarschuwing), mat zien, gratis stukken pakken, blundercheck en gewonnen stellingen afmaken. De oefenstof komt uit je eigen partijen; de app wijst aan wat je het meest helpt.
-- **Geluid** bij zetten (eigen, gesynthetiseerde geluiden).
-- Op chess.com opent de knop *Game Review* bij een afgelopen partij deze analyse (uit te zetten).
+- **Training** uit je eigen partijen (mat zien, gratis stukken, blundercheck, gewonnen stelling afmaken) en mat met dame/toren met pat-waarschuwing. De app wijst aan wat je het meest helpt.
+- **Openingen** met je eigen resultaten: per zet je score, je openingen per familie en fouten die je vaker maakt.
+- Eigen houtgeluiden bij zetten.
+
+**Online app:** <https://grounddeck.github.io/schaakanalyse/>
+
+## Installeren
+
+1. **Open de online app** (link hierboven) en vul je chess.com-gebruikersnaam in. Dat is alles: de app werkt zichzelf bij, je hebt altijd de nieuwste versie.
+2. **Optioneel: de hulpextensie voor chess.com.** Daarmee opent de *Game Review*-knop op chess.com (en een groene knop *Mijn analyse* rechtsonder) meteen deze analyse.
+   1. Download `schaakanalyse-hulpextensie.zip` bij de nieuwste [Release](../../releases/latest) en pak hem uit in een vaste map (bijv. `Documenten\schaakanalyse-hulpextensie`).
+   2. Ga in Chrome naar `chrome://extensions`, zet rechtsboven **Ontwikkelaarsmodus** aan.
+   3. Klik **Uitgepakte extensie laden** en kies de uitgepakte map.
+   4. Klaar. De hulpextensie opent alleen de online app, dus hij hoeft bijna nooit opnieuw. Komt er toch een nieuwe, dan staat dat bij de release.
+
+Je analyses en voortgang staan in je eigen browser. Ander apparaat of andere browser? Gebruik op de startpagina **Back-up maken** en daar **Back-up terugzetten**.
 
 ## Fair play
 
 Alleen **afgelopen** partijen: de app haalt partijen op uit de openbare archieven (chess.com Public API, `api.chess.com/pub/...`). Lopende partijen staan daar niet in, dus engine-hulp tijdens een partij kan niet. Geen andere chess.com-endpoints, geen nagebootste browser-identiteit.
 
-## Installeren
+## Hoe updates werken
 
-- **Vrienden:** via de (niet-openbare) link in de Chrome Web Store. Updates komen dan vanzelf.
-- **Zelf ontwikkelen:** `chrome://extensions` → Ontwikkelaarsmodus → *Uitgepakte extensie laden* → kies deze map. Na een wijziging: op het herlaad-icoon klikken.
+| Wat | Hoe het bijwerkt |
+|---|---|
+| Online app (`index.html`, `js/`, `lib/`, …) | Elke push naar `main` zet de GitHub Action *Website* online via GitHub Pages. Binnen een paar minuten heeft iedereen de nieuwe versie. |
+| Hulpextensie (`extension/`) | Verandert zelden. Nieuwe versie: tag `vX.Y.Z` pushen → de Action *Release* zet een zip bij de releases. |
+| Volledige extensie (map root, `manifest.json`) | Werkt offline, voor eigen ontwikkeling. Werkt zichzelf niet bij. |
 
-## Nieuwe versie uitbrengen
+Zips lokaal maken: `powershell -File scripts/pack.ps1` → `dist/`.
 
-1. Verhoog `version` in `manifest.json` (bijv. `1.1.0` → `1.2.0`).
-2. Commit, tag en push: `git tag v1.2.0 && git push --follow-tags`.
-3. De GitHub Action bouwt de zip en zet hem in de Chrome Web Store (zie [STORE.md](STORE.md) voor de eenmalige instellingen). Iedereen met de extensie krijgt de update binnen een paar uur automatisch.
+## Zelf ontwikkelen
 
-Zip lokaal maken (zonder publiceren): `powershell -File scripts/pack.ps1` → `dist/`.
+- Volledige extensie: `chrome://extensions` → *Uitgepakte extensie laden* → deze map. Na een wijziging: herladen.
+- Hulpextensie tegen een lokale server testen: in de opties van de hulpextensie bij *Geavanceerd* het app-adres op `http://localhost:8765/` zetten.
 
 ## Mappen
 
 | Map | Inhoud |
 |---|---|
-| `index.html`, `js/`, `css/` | De app (review, training, inzichten) |
-| `lib/` | Logica zonder DOM (werkt ook in Node): beoordeling, uitleg, training, bot |
-| `ext/` | Achtergrond- en contentscript van de extensie |
+| `index.html`, `js/`, `css/` | De app (review, training, openingen, inzichten) |
+| `lib/` | Logica zonder DOM (werkt ook in Node): beoordeling, uitleg, training, openingen, geluid, bot |
+| `extension/` | Hulpextensie (opent de online app) + het contentscript voor chess.com |
+| `ext/` | Achtergrondscript van de volledige extensie |
 | `vendor/` | Stockfish 19 lite, chess.js, chessground (zie `vendor/LICENTIES.md`) |
 | `data/` | Openingsnamen (lichess, CC0) |
 
 ## Licentie
 
-GPL-3.0 (Stockfish en chessground zijn GPL-3.0). Zie [LICENSE](LICENSE) en `vendor/LICENTIES.md`.
+GPL-3.0 (Stockfish en chessground zijn GPL-3.0). Zie [LICENSE](LICENSE) en `vendor/LICENTIES.md`. Privacy: zie [PRIVACY.md](PRIVACY.md).
 Niet verbonden aan chess.com.

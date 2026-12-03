@@ -1,4 +1,5 @@
-# Bij een tag v* (bijv. v1.2.0): zip bouwen en (als de geheimen er zijn) publiceren in de Chrome Web Store.
+# Bij een tag v* (bijv. v1.3.0): zips van de hulpextensie en de volledige (offline) extensie bouwen
+# en als GitHub Release publiceren, zodat vrienden ze kunnen downloaden.
 name: Release
 
 on:
@@ -6,14 +7,12 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   release:
     runs-on: ubuntu-latest
-    env:
-      EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
-      CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
-      CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
-      REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
@@ -27,17 +26,20 @@ jobs:
             exit 1
           fi
 
-      - name: Zip bouwen
+      - name: Zips bouwen
         run: |
+          V=${{ steps.version.outputs.version }}
           mkdir -p dist
-          zip -r -9 "dist/schaakanalyse-${{ steps.version.outputs.version }}.zip" \
-            manifest.json index.html LICENSE css data ext icons js lib vendor
+          (cd extension && zip -r -9 "../dist/schaakanalyse-hulpextensie.zip" .)
+          zip -r -9 "dist/schaakanalyse-volledig-$V.zip" manifest.json index.html LICENSE css data ext extension icons js lib vendor
 
       - uses: actions/upload-artifact@v4
         with:
           name: schaakanalyse-${{ steps.version.outputs.version }}
           path: dist/*.zip
 
-      - name: Publiceren in de Chrome Web Store
-        if: env.REFRESH_TOKEN != ''
-        run: npx --yes chrome-webstore-upload-cli@3 upload --source "dist/schaakanalyse-${{ steps.version.outputs.version }}.zip" --auto-publish
+      - name: GitHub Release maken
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip --title "Mijn Schaakanalyse $GITHUB_REF_NAME" --notes "Zie de README voor installeren. De online app werkt zichzelf bij; de hulpextensie hoeft alleen opnieuw als dat hier staat."

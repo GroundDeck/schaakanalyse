@@ -2,12 +2,14 @@
 import * as store from './store.js';
 import { renderReview, cleanupReview } from './review-page.js';
 import { renderTraining, cleanupTraining } from './training-page.js';
+import { renderOpenings, cleanupOpenings } from './openings-page.js';
 import { $, $$, h, esc, fmtDate } from './util.js';
 import { CLS, TAG_LABEL } from '../lib/review.js';
 import { clsIcon } from './icons.js';
 
 const app = $('#app');
-$('#mode-label').textContent = store.IS_EXTENSION ? 'extensie' : store.IS_SERVER ? 'lokaal' : '';
+$('#mode-label').textContent = store.IS_EXTENSION ? 'extensie' : store.IS_SERVER ? 'lokaal' : store.IS_WEB ? 'online' : '';
+const REPO = 'https://github.com/GroundDeck/schaakanalyse';
 
 async function route() {
   const hash = location.hash.slice(1) || '/';
@@ -16,10 +18,12 @@ async function route() {
   const parts = path.split('/').filter(Boolean);
   $$('.topbar .navlink').forEach(a => a.classList.toggle('active', a.dataset.nav === (parts[0] || 'home')));
   window.scrollTo(0, 0);
-  if (parts[0] === 'game' && parts[1]) { cleanupTraining(); return renderReview(app, decodeURIComponent(parts[1]), params); }
+  if (parts[0] === 'game' && parts[1]) { cleanupTraining(); cleanupOpenings(); return renderReview(app, decodeURIComponent(parts[1]), params); }
   cleanupReview();
-  if (parts[0] === 'training') return renderTraining(app, parts);
+  if (parts[0] === 'training') { cleanupOpenings(); return renderTraining(app, parts); }
   cleanupTraining();
+  if (parts[0] === 'openingen') return renderOpenings(app, params);
+  cleanupOpenings();
   if (parts[0] === 'inzichten') return renderInsights();
   if (parts[0] === 'pgn') return renderPgn();
   return renderHome();
@@ -40,6 +44,7 @@ async function renderHome() {
       <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="sound" ${store.setting('sound') ? 'checked' : ''}> Geluid</label>
       <button class="btn" id="save">Opslaan</button>
     </div>
+    ${store.IS_WEB ? `<div class="notice" style="margin-top:12px">Wil je dat de <b>Game Review</b>-knop op chess.com deze analyse opent? Installeer dan de kleine hulpextensie: <a href="${REPO}#installeren" target="_blank" rel="noopener">uitleg</a>.</div>` : ''}
     <div class="card"><div id="games"><div class="muted">Partijen laden…</div></div></div>
   </div>`;
   $('#save').addEventListener('click', () => {
@@ -74,9 +79,42 @@ async function renderHome() {
       <div style="margin-top:12px"><button class="btn btn-small" id="more">Oudere partijen laden</button></div>`;
     $$('tr.g', box).forEach(tr => tr.addEventListener('click', () => { location.hash = `#/game/${tr.dataset.id}?u=${encodeURIComponent(user)}`; }));
     $('#more').addEventListener('click', () => { monthsShown++; renderHome(); });
+    box.append(backupBar());
   } catch (e) {
     box.innerHTML = `<div class="err">Kon partijen niet laden: ${esc(e.message)}</div>`;
   }
+}
+
+// Back-up maken / terugzetten (bijv. om van de oude extensie naar de online app te verhuizen)
+function backupBar() {
+  const bar = h(`<div class="backup muted small">Back-up van je analyses en trainingsvoortgang:
+    <button class="btn btn-small" id="bk-export">Back-up maken</button>
+    <label class="btn btn-small">Back-up terugzetten<input type="file" id="bk-import" accept=".json,application/json" hidden></label>
+    <span id="bk-msg"></span></div>`);
+  const msg = $('#bk-msg', bar);
+  $('#bk-export', bar).addEventListener('click', async () => {
+    msg.textContent = 'Bezig…';
+    const data = await store.exportBackup();
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `schaakanalyse-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    msg.textContent = `${data.analyses.length} analyses opgeslagen in een bestand.`;
+  });
+  $('#bk-import', bar).addEventListener('change', async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    msg.textContent = 'Terugzetten…';
+    try {
+      const n = await store.importBackup(JSON.parse(await file.text()));
+      msg.textContent = `${n} analyses teruggezet.`;
+    } catch (err) {
+      msg.textContent = `Mislukt: ${err.message}`;
+    }
+  });
+  return bar;
 }
 
 // Eerste keer: vraag om de chess.com-gebruikersnaam (de extensie is ook voor vrienden)
