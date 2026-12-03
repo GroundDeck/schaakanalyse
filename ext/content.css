@@ -1,0 +1,9 @@
+#mijn-analyse-btn {
+  position: fixed; right: 18px; bottom: 18px; z-index: 99999;
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 16px; border: 0; border-radius: 8px; cursor: pointer;
+  background: #81b64c; color: #fff; font: 700 15px/1 "Segoe UI", system-ui, sans-serif;
+  box-shadow: 0 4px 0 0 #45753c, 0 6px 16px rgba(0,0,0,.35);
+}
+#mijn-analyse-btn:hover { background: #a3d160; }
+#mijn-analyse-btn:active { transform: translateY(2px); box-shadow: 0 2px 0 0 #45753c; }

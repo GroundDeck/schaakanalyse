@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Mijn Schaakanalyse",
+  "version": "1.1.0",
+  "description": "Eigen partij-analyse voor afgelopen chess.com-partijen: Stockfish 19 (lite), zetbeoordeling en uitleg voor beginners.",
+  "action": {
+    "default_title": "Mijn Schaakanalyse openen",
+    "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png" }
+  },
+  "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
+  "background": { "service_worker": "ext/background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.chess.com/*"],
+      "js": ["ext/content.js"],
+      "css": ["ext/content.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "permissions": ["storage"],
+  "host_permissions": ["https://api.chess.com/*"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}

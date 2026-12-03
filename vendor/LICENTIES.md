@@ -1,0 +1,12 @@
+# Externe onderdelen (vendor)
+
+| Bestand | Bron | Versie | Licentie |
+|---|---|---|---|
+| stockfish-19-lite-single.js/.wasm | npm `stockfish` (nmrugg/stockfish.js) | 19.0.1 | GPL-3.0 |
+| chess.js | npm `chess.js` | 1.4.0 | BSD-2-Clause |
+| chessground.js + css | npm `@lichess-org/chessground` | 10.5.0 | GPL-3.0 |
+| ../data/openings.json | github.com/lichess-org/chess-openings | master | CC0 |
+
+De extensie als geheel valt daardoor onder GPL-3.0 (zie ../LICENSE). De broncode van de app zit leesbaar in het pakket; de broncode van Stockfish staat op github.com/nmrugg/stockfish.js en github.com/official-stockfish/Stockfish, die van chessground op github.com/lichess-org/chessground.
+
+Bijwerken: `npm install stockfish` in een tijdelijke map en de lite-single bestanden hierheen kopiëren.

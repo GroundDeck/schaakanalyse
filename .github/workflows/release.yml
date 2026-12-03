@@ -1,0 +1,43 @@
+# Bij een tag v* (bijv. v1.2.0): zip bouwen en (als de geheimen er zijn) publiceren in de Chrome Web Store.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+      CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+      CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+      REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versie controleren
+        id: version
+        run: |
+          VERSION=$(jq -r .version manifest.json)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v$VERSION" ]; then
+            echo "Tag ${GITHUB_REF_NAME} past niet bij manifest-versie $VERSION" >&2
+            exit 1
+          fi
+
+      - name: Zip bouwen
+        run: |
+          mkdir -p dist
+          zip -r -9 "dist/schaakanalyse-${{ steps.version.outputs.version }}.zip" \
+            manifest.json index.html LICENSE css data ext icons js lib vendor
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: schaakanalyse-${{ steps.version.outputs.version }}
+          path: dist/*.zip
+
+      - name: Publiceren in de Chrome Web Store
+        if: env.REFRESH_TOKEN != ''
+        run: npx --yes chrome-webstore-upload-cli@3 upload --source "dist/schaakanalyse-${{ steps.version.outputs.version }}.zip" --auto-publish
