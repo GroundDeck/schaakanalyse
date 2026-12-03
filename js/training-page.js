@@ -109,7 +109,7 @@ async function renderOverview(root) {
 
   root.innerHTML = `<div class="home training">
     <h1>Training</h1>
-    <div class="muted">Oefeningen uit je eigen partijen en de basis-eindspelen. De app kiest wat je het meest helpt, op basis van je laatste ${games || 'partijen'}${games ? ' partijen' : ''}.</div>
+    <div class="muted">Oefeningen uit je eigen partijen en de basis-eindspelen. De app kiest wat je het meest helpt, op basis van ${games === 1 ? 'je laatste partij' : games ? `je laatste ${games} partijen` : 'je partijen'}.</div>
     <div id="tr-new"></div>
     <div class="card rec-card">
       <div class="rec-label">${ICON.target} Aanbevolen voor jou</div>

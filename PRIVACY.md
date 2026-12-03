@@ -9,4 +9,4 @@
 - **Online app:** de bestanden van de app worden geleverd door GitHub Pages. Zoals bij elke website kan GitHub daarbij technische gegevens (zoals je IP-adres) vastleggen; zie de privacyverklaring van GitHub. De app zelf stuurt niets naar GitHub of naar ons.
 - **Verwijderen:** verwijder de extensie, of wis de sitegegevens van de extensie in Chrome.
 
-Vragen: via de GitHub-repository of de contactgegevens in de Chrome Web Store.
+Vragen: via de GitHub-repository.
