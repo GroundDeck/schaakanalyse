@@ -20,11 +20,32 @@ function paintChip(s = aa.state()) {
   if (!s.running) { chip.innerHTML = ''; return; }
   const cur = s.current;
   const pct = cur ? Math.round((100 * cur.k) / Math.max(1, cur.n)) : 0;
-  chip.innerHTML = `<span class="spin"></span><span>Analyseren ${Math.min(s.done + 1, s.total)}/${s.total}${cur ? ` · ${pct}%` : ''}</span><button type="button" class="aa-stop" title="Stoppen">×</button>`;
+  chip.innerHTML = `<span class="spin"></span><span><span class="aa-word">Analyseren </span>${Math.min(s.done + 1, s.total)}/${s.total}${cur ? ` · ${pct}%` : ''}</span><button type="button" class="aa-stop" title="Stoppen">×</button>`;
   chip.title = cur?.opponent ? `Partij tegen ${cur.opponent}` : '';
   $('.aa-stop', chip).addEventListener('click', () => aa.stop());
 }
 aa.onChange(paintChip);
+
+// Menu: past het niet (telefoon), dan schuift de strook opzij. Vervaging aan de kant waar nog meer staat.
+const nav = $('#nav');
+function paintNavFade() {
+  const more = nav.scrollWidth - nav.clientWidth;
+  nav.classList.toggle('fade-l', more > 2 && nav.scrollLeft > 2);
+  nav.classList.toggle('fade-r', more > 2 && nav.scrollLeft < more - 2);
+}
+function showActiveNav() {
+  const act = $('.navlink.active', nav);
+  if (act && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = act.offsetLeft - (nav.clientWidth - act.offsetWidth) / 2;
+  paintNavFade();
+}
+nav.addEventListener('scroll', paintNavFade, { passive: true });
+let navW = window.innerWidth;
+window.addEventListener('resize', () => {
+  // alleen bij een andere breedte (draaien); op een telefoon geeft scrollen ook resizes door de adresbalk
+  if (window.innerWidth === navW) return;
+  navW = window.innerWidth;
+  showActiveNav();
+});
 
 async function route() {
   const hash = location.hash.slice(1) || '/';
@@ -32,6 +53,7 @@ async function route() {
   const params = new URLSearchParams(query || '');
   const parts = path.split('/').filter(Boolean);
   $$('.topbar .navlink').forEach(a => a.classList.toggle('active', a.dataset.nav === (parts[0] || 'home')));
+  showActiveNav();
   window.scrollTo(0, 0);
   if (parts[0] === 'game' && parts[1]) { cleanupTraining(); cleanupOpenings(); return renderReview(app, decodeURIComponent(parts[1]), params); }
   cleanupReview();
@@ -64,8 +86,8 @@ async function renderHome() {
     <div class="muted">Klik op een partij voor de analyse: elke zet beoordeeld, met uitleg in gewone taal.</div>
     <div class="card settings">
       <label>chess.com-gebruikersnaam<input id="user" value="${esc(user)}" size="16"></label>
-      <label>Analysediepte ${info('depth')}<select id="depth">${[12, 14, 16, 18].map(d => `<option value="${d}" ${store.setting('depth') === d ? 'selected' : ''}>${d}${d === 12 ? ' (snel)' : d === 14 ? ' (aanbevolen)' : d === 18 ? ' (traag)' : ''}</option>`).join('')}</select></label>
-      <label>Zetten tonen als ${info('notation')}<select id="notation">${[['both', '♘Nf3 (icoon + letter)'], ['fig', '♘f3 (alleen icoon)'], ['letters', 'Nf3 (alleen letter)']].map(([v, t]) => `<option value="${v}" ${store.setting('notation') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label><span>Analysediepte ${info('depth')}</span><select id="depth">${[12, 14, 16, 18].map(d => `<option value="${d}" ${store.setting('depth') === d ? 'selected' : ''}>${d}${d === 12 ? ' (snel)' : d === 14 ? ' (aanbevolen)' : d === 18 ? ' (traag)' : ''}</option>`).join('')}</select></label>
+      <label><span>Zetten tonen als ${info('notation')}</span><select id="notation">${[['both', '♘Nf3 (icoon + letter)'], ['fig', '♘f3 (alleen icoon)'], ['letters', 'Nf3 (alleen letter)']].map(([v, t]) => `<option value="${v}" ${store.setting('notation') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       ${store.IS_EXTENSION ? `<label class="check"><input type="checkbox" id="intercept" ${store.setting('intercept') ? 'checked' : ''}> Game Review-knop op chess.com opent deze analyse</label>` : ''}
       <label class="check"><input type="checkbox" id="auto" ${store.setting('autoAnalyse') ? 'checked' : ''}> Nieuwe partijen automatisch analyseren ${info('auto')}</label>
       <label class="check"><input type="checkbox" id="sound" ${store.setting('sound') ? 'checked' : ''}> Geluid</label>
@@ -118,12 +140,13 @@ async function renderHome() {
     const acc = accOf(g, a);
     const opp = pc === 'w' ? g.black : g.white;
     const res = g.outcome === 'win' ? 'W' : g.outcome === 'loss' ? 'V' : g.outcome === 'draw' ? 'R' : '–';
+    const len = `${Math.ceil(g.plies / 2)} zetten`;
     return `<tr class="g" data-id="${g.id}">
       <td><span class="res ${g.outcome}">${res}</span></td>
-      <td><span class="colordot ${pc || 'w'}"></span>${esc(opp.name)} <span class="muted">(${opp.rating})</span></td>
-      <td class="muted">${esc(g.howNl)}</td>
-      <td class="muted">${Math.ceil(g.plies / 2)} zetten</td>
-      <td class="muted">${fmtDate(g.date)}</td>
+      <td class="opp"><div class="opp-line"><span class="colordot ${pc || 'w'}"></span>${esc(opp.name)} <span class="muted">(${opp.rating})</span></div><div class="m-meta muted"><span>${esc(g.howNl)}</span> · <span>${len}</span> · <span>${fmtDate(g.date)}</span></div></td>
+      <td class="muted c-meta">${esc(g.howNl)}</td>
+      <td class="muted c-meta">${len}</td>
+      <td class="muted c-meta">${fmtDate(g.date)}</td>
       <td>${acc !== null && acc !== undefined ? `<span class="acc-pill">${acc}%</span>` : '<span class="muted">–</span>'}</td>
       <td class="st">${status(g, s)}</td></tr>`;
   };
@@ -146,7 +169,7 @@ async function renderHome() {
     }
   };
   const paint = (s = aa.state()) => {
-    box.innerHTML = `<table class="games"><tr><th></th><th>Tegenstander</th><th>Einde</th><th>Lengte</th><th>Datum</th><th>Nauwk. ${info('accuracy')}</th><th></th></tr>${games.map(g => rowHtml(g, s)).join('')}</table>
+    box.innerHTML = `<table class="games"><tr><th></th><th>Tegenstander</th><th class="c-meta">Einde</th><th class="c-meta">Lengte</th><th class="c-meta">Datum</th><th>Nauwk. ${info('accuracy')}</th><th></th></tr>${games.map(g => rowHtml(g, s)).join('')}</table>
       <div style="margin-top:12px"><button class="btn btn-small" id="more">Oudere partijen laden</button></div>`;
     $$('tr.g', box).forEach(tr => tr.addEventListener('click', () => { location.hash = `#/game/${tr.dataset.id}?u=${encodeURIComponent(user)}`; }));
     $('#more', box).addEventListener('click', () => { monthsShown++; renderHome(); });

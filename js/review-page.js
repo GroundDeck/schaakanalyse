@@ -150,7 +150,18 @@ class ReviewView {
     this.layout();
     this.onKey = e => this.key(e);
     window.addEventListener('keydown', this.onKey);
-    this.onResize = () => { clearTimeout(this.resizeT); this.resizeT = setTimeout(() => this.renderPanel(), 150); };
+    // Alleen opnieuw tekenen als het scherm echt anders is: op een telefoon geeft het in-/uitklappen
+    // van de adresbalk tijdens het scrollen ook een resize (alleen de hoogte verandert dan een beetje).
+    this.size = [window.innerWidth, window.innerHeight];
+    this.onResize = () => {
+      clearTimeout(this.resizeT);
+      this.resizeT = setTimeout(() => {
+        const [w, hgt] = this.size;
+        if (window.innerWidth === w && Math.abs(window.innerHeight - hgt) < 160) return;
+        this.size = [window.innerWidth, window.innerHeight];
+        if (activeView === this) this.renderPanel();
+      }, 150);
+    };
     window.addEventListener('resize', this.onResize);
     if (store.IS_SERVER) window.__review = this; // alleen lokaal: handig bij debuggen
     this.update();
@@ -159,6 +170,7 @@ class ReviewView {
   destroy() {
     window.removeEventListener('keydown', this.onKey);
     window.removeEventListener('resize', this.onResize);
+    clearTimeout(this.resizeT);
     this.live.cancel();
     this.live.enginePromise?.then(e => e.terminate());
     if (this.play) this.play.token++;
