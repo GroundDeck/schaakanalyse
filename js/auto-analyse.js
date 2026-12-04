@@ -1,0 +1,152 @@
+// Analyseren op de achtergrond: één rij voor de hele app (startpagina, training, automatisch).
+// - "Alle X analyseren": alle engines tegelijk (snel).
+// - Automatisch: nieuwe afgelopen partijen, met maar 2 engines, zodat je computer niet volloopt.
+// De rij blijft doorlopen als je naar een andere pagina gaat (zolang de app open staat).
+import * as store from './store.js';
+import { createEnginePool, poolSize } from './engine-web.js';
+import { analyseGameRecord } from '../lib/analyse-game.js';
+
+const PRACTICE_EVENT = 'Oefenpartij tegen de computer';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+const queue = [];
+const listeners = new Set();
+let running = false;
+let current = null; // { rec, k, n }
+let done = 0;
+let total = 0;
+let full = false; // true = alle engines, false = rustig (2 engines)
+let stopFlag = false;
+let paused = 0;
+let lastError = null;
+let emitT = 0;
+
+// Afgelopen partij die de moeite waard is (geen afgebroken partij van 2 zetten, geen oefenpartij)
+export function isAnalysable(g) {
+  return !!g.pgn && (g.plies || 0) >= 6 && ['win', 'loss', 'draw'].includes(g.outcome) && !g.pgn.includes(PRACTICE_EVENT);
+}
+
+export function state() {
+  return {
+    running, done, total, queued: queue.length, full, error: lastError,
+    current: current ? { id: current.rec.id, opponent: current.rec.opponent, k: current.k, n: current.n } : null,
+    ids: new Set([...queue.map(r => r.id), ...(current ? [current.rec.id] : [])]),
+  };
+}
+export function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+function emit(extra = {}) {
+  const s = { ...state(), ...extra };
+  for (const fn of [...listeners]) { try { fn(s); } catch (e) { console.warn(e); } }
+}
+function emitSoon() {
+  const now = performance.now();
+  if (now - emitT > 400) { emitT = now; emit(); }
+}
+
+// records: partij-records (zoals store.recentGames ze geeft). Geeft het aantal nieuw toegevoegde terug.
+export function enqueue(records, { fast = false } = {}) {
+  const have = state().ids;
+  let added = 0;
+  for (const r of records) {
+    if (!r?.id || have.has(r.id) || !isAnalysable(r)) continue;
+    queue.push(r);
+    have.add(r.id);
+    added++;
+  }
+  total += added;
+  if (fast) full = true;
+  if (added && !running) run();
+  emit();
+  return added;
+}
+
+export function stop() {
+  queue.length = 0;
+  stopFlag = true;
+  emit();
+}
+export function remove(id) {
+  const i = queue.findIndex(r => r.id === id);
+  if (i >= 0) { queue.splice(i, 1); total = Math.max(0, total - 1); emit(); }
+}
+// Even pauzeren (bijv. terwijl de reviewpagina zelf een partij analyseert): de partij die bezig was, komt vooraan terug.
+export function pause() { paused++; }
+export function resume() { paused = Math.max(0, paused - 1); }
+
+async function run() {
+  running = true;
+  stopFlag = false;
+  lastError = null;
+  let engines = [];
+  let poolFull = null;
+  try {
+    const openings = await store.openings();
+    while (queue.length && !stopFlag) {
+      while (paused > 0 && !stopFlag) await sleep(400);
+      if (stopFlag) break;
+      const rec = queue.shift();
+      if (await store.getAnalysis(rec.id)) { done++; emit(); continue; } // al geanalyseerd (bijv. via de reviewpagina)
+      if (poolFull !== full) {
+        engines.forEach(e => e.terminate());
+        engines = await createEnginePool(full ? poolSize() : Math.min(2, poolSize()));
+        poolFull = full;
+      }
+      current = { rec, k: 0, n: (rec.plies || 40) + 1 };
+      emit();
+      let a;
+      try {
+        a = await analyseGameRecord(engines, rec, {
+          depth: Math.min(14, store.setting('depth') || 14), multipv: 3, movetime: 1500, openings,
+          shouldStop: () => stopFlag || paused > 0,
+          onProgress: (k, n) => { current.k = k; current.n = n; emitSoon(); },
+        });
+      } catch (e) {
+        current = null;
+        if (paused > 0 && !stopFlag) { queue.unshift(rec); continue; } // na de pauze opnieuw
+        if (stopFlag) break;
+        throw e;
+      }
+      await store.saveAnalysis(a);
+      done++;
+      current = null;
+      emit({ saved: a });
+    }
+  } catch (e) {
+    lastError = e.message;
+    console.warn('Achtergrond-analyse', e);
+  } finally {
+    engines.forEach(e => e.terminate());
+    running = false;
+    current = null;
+    const finished = done;
+    if (!queue.length) { done = 0; total = 0; full = false; }
+    emit({ finished });
+  }
+}
+
+// ---------- automatisch: nieuwe afgelopen partijen ----------
+// Alleen partijen die zijn afgelopen nadat automatisch analyseren aan ging (oudere partijen: knop "Alle X analyseren").
+let autoT = null;
+let checking = false;
+export async function autoCheck() {
+  if (checking || !store.setting('autoAnalyse')) return;
+  const user = store.setting('user');
+  if (!user) return;
+  let since = store.setting('autoSince');
+  if (!since) { since = Math.floor(Date.now() / 1000) - 86400; store.setSetting('autoSince', since); }
+  checking = true;
+  try {
+    const months = new Date().getDate() <= 2 ? 2 : 1; // net een nieuwe maand: ook de vorige bekijken
+    const games = await store.recentGames(user, months, 0, 45000);
+    const have = new Set((await store.allAnalyses()).map(a => a.id));
+    const todo = games.filter(g => g.endTime >= since && !have.has(g.id) && isAnalysable(g)).reverse(); // oudste eerst
+    if (todo.length) enqueue(todo);
+  } catch { /* chess.com even niet bereikbaar: volgende keer weer */ }
+  finally { checking = false; }
+}
+export function startAuto() {
+  clearInterval(autoT);
+  autoCheck();
+  autoT = setInterval(() => { if (document.visibilityState === 'visible') autoCheck(); }, 4 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoCheck(); });
+}

@@ -394,3 +394,36 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
   .panel { width: calc(100vw - 24px); max-height: none; height: auto; }
   .panel-dock { height: 320px; }
 }
+
+/* ---------- uitleg-knopjes (ⓘ) ---------- */
+.info-btn { display: inline-grid; place-items: center; width: 16px; height: 16px; padding: 0; margin: 0 2px; border-radius: 50%; border: 1px solid #ffffff55; background: transparent; color: var(--text-2); font: italic 700 11px/1 Georgia, serif; cursor: help; vertical-align: middle; }
+.info-btn:hover { background: #ffffff1c; color: #fff; border-color: #fff; }
+.info-pop { position: absolute; z-index: 1000; background: #f4f1ea; color: #2b2925; border-radius: 8px; padding: 12px 14px; font-size: 13.5px; line-height: 1.45; box-shadow: 0 8px 28px #000a; }
+.info-pop .info-title, .uitleg .info-title { font-weight: 800; margin-bottom: 6px; font-size: 14.5px; }
+.info-pop ul, .uitleg ul { margin: 6px 0; padding-left: 18px; }
+.info-pop li, .uitleg li { margin: 3px 0; }
+.info-pop .legend { color: #2b2925; }
+.info-pop .info-more { display: inline-block; margin-top: 8px; color: #3d7a12; font-weight: 700; font-size: 12.5px; }
+.uitleg .card { line-height: 1.55; }
+.uitleg .info-title { font-size: 17px; }
+.uitleg .legend { font-size: 14px; }
+
+/* ---------- achtergrond-analyse ---------- */
+.aa-chip { display: inline-flex; align-items: center; gap: 8px; margin-right: 12px; padding: 4px 6px 4px 10px; border-radius: 14px; background: #81b64c26; color: #cfe8b5; font-size: 12.5px; font-weight: 700; }
+.aa-chip.hidden { display: none; }
+.aa-stop { border: 0; background: #ffffff1a; color: #fff; width: 20px; height: 20px; border-radius: 50%; cursor: pointer; font-size: 14px; line-height: 1; }
+.aa-stop:hover { background: #ffffff33; }
+.spin { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #81b64c55; border-top-color: #81b64c; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.row-busy { display: inline-flex; align-items: center; gap: 6px; color: #cfe8b5; font-size: 12.5px; font-weight: 700; }
+#pend .new-games { margin-bottom: 14px; padding: 12px 14px; border-radius: 6px; }
+.settings label.check { flex-direction: row; align-items: center; gap: 8px; }
+
+/* ---------- training: groepen + iconen van twee tekens ---------- */
+.tr-group { font-size: 18px; margin: 22px 0 0; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.mod-icon.small { font-size: 19px; letter-spacing: -2px; }
+.mod-icon.big.small { font-size: 32px; }
+
+/* ---------- review: kant kiezen / opnieuw analyseren ---------- */
+.game-tools .gt-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; color: var(--text-2); }
+.game-tools select { background: var(--panel-2); color: #fff; border: 1px solid var(--line); border-radius: 5px; padding: 5px 8px; font: inherit; margin-left: 6px; }

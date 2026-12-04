@@ -5,10 +5,13 @@ import { Chess } from '../vendor/chess.js';
 import { parseGame, material, PIECE_NAME, START_FEN } from '../lib/game.js';
 import { reviewGame, CLS, CLS_ORDER, BAD, fmtEval, winPct, lineEval, fenAt, TAG_LABEL } from '../lib/review.js';
 import { explainCandidate, candidateClass } from '../lib/explain-move.js';
-import { analyseGameRecord } from '../lib/analyse-game.js';
+import { analyseGameRecord, withPerspective, recordOf, recordWithPerspective } from '../lib/analyse-game.js';
+import { colorOf } from '../lib/chesscom.js';
+import * as aa from './auto-analyse.js';
+import { info } from './glossary.js';
 import { BOT_LEVELS, levelById, levelForRating, pickBotMove } from '../lib/bot.js';
 import { clsIcon, CLS_HELP, ICON } from './icons.js';
-import { $, $$, h, esc as escRaw, fmtClock, evalWords, evClass, figText } from './util.js';
+import { $, $$, h, esc as escRaw, fmtClock, evalWords, evClass, figText, sanWords } from './util.js';
 import * as store from './store.js';
 import { createEngine, createEnginePool, poolSize, LiveAnalyser } from './engine-web.js';
 import { playSound, playMove, soundEnabled } from './sound.js';
@@ -37,7 +40,8 @@ const GOODISH = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'for
 let activeView = null;
 const sessionAnalyses = new Map(); // oefenpartijen: alleen voor deze sessie, niet in je statistieken
 
-export async function renderReview(root, id, params) {
+// opts.record = dit record (opnieuw) analyseren, ook als er al een analyse is ("Opnieuw analyseren")
+export async function renderReview(root, id, params, opts = {}) {
   activeView?.destroy();
   activeView = null;
   root.innerHTML = '';
@@ -48,11 +52,22 @@ export async function renderReview(root, id, params) {
   const body = $('#pbody');
   const openings = await store.openings();
 
-  let analysis = sessionAnalyses.get(id) || await store.getAnalysis(id);
+  let analysis = opts.record ? null : sessionAnalyses.get(id) || await store.getAnalysis(id);
+  let notice = opts.notice || null;
+  // Stond er een andere gebruikersnaam ingesteld toen deze partij werd geanalyseerd? Dan nu vanuit jouw kant bekijken.
+  if (analysis && !sessionAnalyses.has(id)) {
+    const want = colorOf(analysis, store.setting('user'));
+    if (want && want !== analysis.playerColor) {
+      const old = analysis.playerColor;
+      analysis = withPerspective(analysis, want, { openings });
+      await store.saveAnalysis(analysis);
+      notice = `${old ? `Deze partij stond opgeslagen alsof je ${escRaw(otherName(analysis, want))} was.` : 'Deze partij stond opgeslagen zonder jouw kant.'} Nu bekijk je hem vanuit jouw kant (${want === 'w' ? 'wit' : 'zwart'}).`;
+    }
+  }
   if (!analysis) {
-    let rec = null;
+    let rec = opts.record || null;
     try {
-      if (id.startsWith('cc-')) {
+      if (rec) { /* opnieuw analyseren: record is al bekend */ } else if (id.startsWith('cc-')) {
         body.innerHTML = '<div class="big-msg"><h2>Partij opzoeken…</h2><p>In de openbare archieven van chess.com.</p></div>';
         rec = await store.findGame(id.slice(3), (params.get('u') || '').split(',').filter(Boolean));
       } else if (id.startsWith('pgn-')) {
@@ -73,6 +88,8 @@ export async function renderReview(root, id, params) {
     const depth = store.setting('depth');
     body.innerHTML = `<div class="big-msg"><h2>Partij wordt geanalyseerd</h2><p>${escRaw(rec.white.name)} – ${escRaw(rec.black.name)} · Stockfish 19 · diepte ${depth}</p><div class="progress"><div style="width:0%"></div></div><p class="muted" id="prog-txt">Engines starten…</p></div>`;
     let engines = [];
+    aa.remove(id);
+    aa.pause(); // achtergrond-analyse even stil, zodat deze partij alle rekenkracht krijgt
     try {
       engines = await createEnginePool(poolSize());
       const bar = $('.progress > div', body);
@@ -94,17 +111,22 @@ export async function renderReview(root, id, params) {
       return;
     } finally {
       engines.forEach(e => e.terminate());
+      aa.resume();
     }
   }
   if (!body.isConnected) return;
   root.innerHTML = '';
-  activeView = new ReviewView(root, analysis, openings, params);
+  activeView = new ReviewView(root, analysis, openings, params, { notice, practice: sessionAnalyses.has(id) });
 }
+const otherName = (a, c) => (c === 'w' ? a.black?.name : a.white?.name) || 'de tegenstander';
 
 class ReviewView {
-  constructor(root, analysis, openings, params) {
+  constructor(root, analysis, openings, params, extra = {}) {
     this.root = root;
     this.a = analysis;
+    this.openings = openings;
+    this.notice = extra.notice || null;
+    this.practice = !!extra.practice;
     this.game = parseGame(analysis.pgn);
     this.review = reviewGame(this.game, analysis.positions, { openings, playerColor: analysis.playerColor || null, names: { w: analysis.white?.name, b: analysis.black?.name } });
     this.n = this.game.moves.length;
@@ -150,7 +172,7 @@ class ReviewView {
         <div class="board-col">
           <div class="player-bar" id="pb-top"></div>
           <div class="board-wrap">
-            <div class="evalbar" id="evalbar"><div class="fill"></div><span class="num top"></span><span class="num bottom"></span></div>
+            <div class="evalbar" id="evalbar" title="Wie staat er beter? Hoe meer wit, hoe beter wit staat. Midden = gelijk. Het getal is het voordeel in pionnen."><div class="fill"></div><span class="num top"></span><span class="num bottom"></span></div>
             <div class="board-holder" id="bholder"><div class="cg-wrap" id="board"></div><div class="overlay" id="overlay"></div></div>
           </div>
           <div class="player-bar" id="pb-bottom"></div>
@@ -590,7 +612,7 @@ class ReviewView {
     if (this.a.outcome === 'win') parts.push('Gewonnen, goed gedaan!');
     else if (this.a.outcome === 'loss') parts.push('Verloren, maar hier kun je veel van leren.');
     else if (this.a.outcome === 'draw') parts.push('Remise.');
-    if (s.accuracy !== null) parts.push(`Je nauwkeurigheid was <b>${s.accuracy}%</b>.`);
+    if (s.accuracy !== null) parts.push(`Je nauwkeurigheid was <b>${s.accuracy}%</b> ${info('accuracy')}.`);
     const great = (s.counts.brilliant || 0) + (s.counts.great || 0);
     if (great) parts.push(`Je speelde ${great} geweldige zet${great > 1 ? 'ten' : ''}!`);
     const worst = mine.filter(m => BAD.includes(m.cls)).sort((a, b) => b.loss - a.loss)[0];
@@ -604,6 +626,7 @@ class ReviewView {
     const r = this.review;
     const sw = r.summary.w;
     const sb = r.summary.b;
+    if (this.notice) body.append(h(`<div class="notice">${this.notice}</div>`));
     body.append(this.coach(`<div>${this.summaryText()}</div>`));
     body.append(this.graph(Math.max(90, Math.min(130, window.innerHeight * 0.11)), body.clientWidth - 28));
     const rows = CLS_ORDER.map(k => {
@@ -618,7 +641,7 @@ class ReviewView {
     };
     body.append(h(`<table class="acc-table">
       <tr><td class="label">Spelers</td><td class="pname">${this.playerName('w')}</td><td></td><td class="pname">${this.playerName('b')}</td></tr>
-      <tr><td class="label">Nauwkeurigheid</td><td><span class="acc-box w">${sw.accuracy ?? '–'}</span></td><td></td><td><span class="acc-box b">${sb.accuracy ?? '–'}</span></td></tr>
+      <tr><td class="label">Nauwkeurigheid ${info('accuracy')}</td><td><span class="acc-box w">${sw.accuracy ?? '–'}</span></td><td></td><td><span class="acc-box b">${sb.accuracy ?? '–'}</span></td></tr>
       <tr><td colspan="4"><div class="sep"></div></td></tr>
       ${rows}
       <tr><td colspan="4"><div class="sep"></div></td></tr>
@@ -642,11 +665,39 @@ class ReviewView {
       body.append(list);
     }
     body.append(this.legend());
+    if (!this.practice) body.append(this.gameTools());
   }
 
   legend() {
-    return h(`<details class="help"><summary>Wat betekenen de symbolen?</summary><div class="legend" style="margin-top:8px">${CLS_ORDER.map(k => `${clsIcon(k, 20)}<div><b style="color:${CLS[k].color}">${CLS[k].label}</b>: ${esc(CLS_HELP[k])}</div>`).join('')}</div>
-      <p class="muted" style="font-size:12px">De evaluatie (+1,0) betekent: voordeel van ongeveer één pion. + is goed voor wit, − goed voor zwart. M3 = mat in 3 zetten.</p></details>`);
+    return h(`<details class="help"><summary>Wat betekenen de symbolen en getallen?</summary><div class="legend" style="margin-top:8px">${CLS_ORDER.map(k => `${clsIcon(k, 20)}<div><b style="color:${CLS[k].color}">${CLS[k].label}</b>: ${esc(CLS_HELP[k])}</div>`).join('')}</div>
+      <p class="muted" style="font-size:12px">De getallen (+1,0 / −0,5) zeggen wie beter staat: + is goed voor wit, − goed voor zwart, in "pionnen" (+1 = ongeveer één pion voor). M3 = mat in 3. ${info('eval')} Meer uitleg: <a href="#/uitleg">Uitleg</a>.</p></details>`);
+  }
+
+  // Jouw kant kiezen (bijv. als er een verkeerde naam was ingesteld) en de partij opnieuw laten analyseren
+  gameTools() {
+    const a = this.a;
+    const opt = (v, t) => `<option value="${v}" ${(a.playerColor || '') === v ? 'selected' : ''}>${t}</option>`;
+    const box = h(`<details class="help game-tools"><summary>Klopt er iets niet? Opnieuw analyseren of je kant wijzigen</summary>
+      <div class="gt-row"><label>Jij was in deze partij <select>${opt('w', `${escRaw(a.white?.name || 'Wit')} (wit)`)}${opt('b', `${escRaw(a.black?.name || 'Zwart')} (zwart)`)}${opt('', 'geen van beiden')}</select></label></div>
+      <div class="gt-row"><button class="btn btn-small" data-act="re">${ICON.retry} Opnieuw analyseren</button>
+        <span class="muted small">Geanalyseerd ${a.analysedAt ? new Date(a.analysedAt).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' }) : ''}${a.engine?.depth ? ` op diepte ${a.engine.depth}` : ''}. Opnieuw gebeurt op diepte ${store.setting('depth')} (instelling op de startpagina).</span></div>
+    </details>`);
+    $('select', box).addEventListener('change', async e => {
+      const pc = e.target.value || null;
+      const next = withPerspective(this.a, pc, { openings: this.openings });
+      await store.saveAnalysis(next);
+      const root = this.root;
+      this.destroy();
+      activeView = new ReviewView(root, next, this.openings, new URLSearchParams(), { notice: pc ? `Nu bekeken vanuit ${pc === 'w' ? 'wit' : 'zwart'} (${escRaw((pc === 'w' ? next.white : next.black)?.name || '')}).` : 'Nu bekeken zonder "jouw" kant.' });
+    });
+    $('[data-act="re"]', box).addEventListener('click', () => {
+      const rec = recordOf(this.a);
+      const want = colorOf(rec, store.setting('user'));
+      const pc = want || this.a.playerColor;
+      const fixed = pc !== rec.playerColor ? recordWithPerspective(rec, pc) : rec;
+      renderReview(this.root, this.a.id, new URLSearchParams(), { record: fixed, notice: 'Opnieuw geanalyseerd.' });
+    });
+    return box;
   }
 
   playButton(fen) {
@@ -665,7 +716,7 @@ class ReviewView {
     } else {
       const ev = m.evalAfter;
       const best = !hide && BAD.includes(m.cls) && m.bestLineSan ? `<div class="bestline"><b>Beste was:</b> ${this.linkify(m.bestLineSan, this.ply)}</div>` : '';
-      body.append(this.coach(`<div class="head">${clsIcon(m.cls, 24)}<span>${esc(this.moveLabel(m))} ${VERB[m.cls]}</span><span class="ev ${evClass(ev)}">${esc(fmtEval(ev))}</span></div>
+      body.append(this.coach(`<div class="head">${clsIcon(m.cls, 24)}<span title="${escRaw(sanWords(m.san))}">${esc(this.moveLabel(m))} ${VERB[m.cls]}</span><span class="ev ${evClass(ev)}" title="${escRaw(evalWords(ev))}">${esc(fmtEval(ev))}</span>${info('eval')}</div>
         <div>${this.linkify(m.text, this.ply, { hide })}</div>${best}<div class="words">${esc(evalWords(ev))}</div>`));
       const actions = h('<div class="coach-actions"></div>');
       const tog = h(`<button class="btn btn-small" title="Pijl, beste zet in de uitleg en de lijst met goede zetten">${hide ? ICON.eye : ICON.bulb} ${hide ? 'Toon' : 'Verberg'} beste zet</button>`);
@@ -749,7 +800,7 @@ class ReviewView {
   candRow(o) {
     const evStr = o.evStr || fmtEval(o.ev);
     const tag = o.played ? `<span class="tag">${o.mine ? 'jouw zet' : 'gespeeld'}</span>` : '';
-    const row = h(`<button class="cand ${o.played ? 'played' : ''} ${GOODISH.includes(o.cls) ? '' : 'weak'}" title="${escRaw(CLS[o.cls]?.label || '')}">${clsIcon(o.cls, 20)}<span class="san">${esc(o.san)}${tag}</span><span class="ev ${evClass(o.ev)}">${esc(evStr)}</span><span class="why">${esc(o.why)}</span></button>`);
+    const row = h(`<button class="cand ${o.played ? 'played' : ''} ${GOODISH.includes(o.cls) ? '' : 'weak'}" title="${escRaw(`${sanWords(o.san)} · ${CLS[o.cls]?.label || ''}`)}">${clsIcon(o.cls, 20)}<span class="san">${esc(o.san)}${tag}</span><span class="ev ${evClass(o.ev)}" title="${escRaw(evalWords(o.ev))}">${esc(evStr)}</span><span class="why">${esc(o.why)}</span></button>`);
     row.addEventListener('mouseenter', () => this.candPreview(o));
     row.addEventListener('mouseleave', () => this.clearPreview());
     row.addEventListener('click', () => { this.preview = null; this.startExplore(o.fen, o.uci); });
@@ -799,7 +850,7 @@ class ReviewView {
     if (ms[0]?.color === 'b') { el.append(h(`<div class="no">${ms[0].moveNo}.</div>`), h('<div class="mv"></div>')); }
     for (const m of ms) {
       if (m.color === 'w') el.append(h(`<div class="no">${m.moveNo}.</div>`));
-      const cell = h(`<div class="mv ${m.ply === this.ply && !this.explore ? 'cur' : ''}">${show.includes(m.cls) ? clsIcon(m.cls, 15) : ''}${esc(m.san)}</div>`);
+      const cell = h(`<div class="mv ${m.ply === this.ply && !this.explore ? 'cur' : ''}" title="${escRaw(`${m.moveNo}${m.color === 'w' ? '.' : '...'} ${sanWords(m.san)} (${CLS[m.cls]?.label || ''})`)}">${show.includes(m.cls) ? clsIcon(m.cls, 15) : ''}${esc(m.san)}</div>`);
       cell.addEventListener('click', () => { if (this.mode === 'summary') this.mode = 'review'; this.goTo(m.ply); });
       el.append(cell);
     }

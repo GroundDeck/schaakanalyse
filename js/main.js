@@ -6,10 +6,25 @@ import { renderOpenings, cleanupOpenings } from './openings-page.js';
 import { $, $$, h, esc, fmtDate } from './util.js';
 import { CLS, TAG_LABEL } from '../lib/review.js';
 import { clsIcon } from './icons.js';
+import * as aa from './auto-analyse.js';
+import { info, initInfo, GLOSSARY, glossaryHtml } from './glossary.js';
 
 const app = $('#app');
 $('#mode-label').textContent = store.IS_EXTENSION ? 'extensie' : store.IS_SERVER ? 'lokaal' : store.IS_WEB ? 'online' : '';
 const REPO = 'https://github.com/GroundDeck/schaakanalyse';
+
+// Voortgang van de achtergrond-analyse in de bovenbalk (op elke pagina zichtbaar)
+function paintChip(s = aa.state()) {
+  const chip = $('#aa-chip');
+  chip.classList.toggle('hidden', !s.running);
+  if (!s.running) { chip.innerHTML = ''; return; }
+  const cur = s.current;
+  const pct = cur ? Math.round((100 * cur.k) / Math.max(1, cur.n)) : 0;
+  chip.innerHTML = `<span class="spin"></span><span>Analyseren ${Math.min(s.done + 1, s.total)}/${s.total}${cur ? ` · ${pct}%` : ''}</span><button type="button" class="aa-stop" title="Stoppen">×</button>`;
+  chip.title = cur?.opponent ? `Partij tegen ${cur.opponent}` : '';
+  $('.aa-stop', chip).addEventListener('click', () => aa.stop());
+}
+aa.onChange(paintChip);
 
 async function route() {
   const hash = location.hash.slice(1) || '/';
@@ -26,7 +41,17 @@ async function route() {
   cleanupOpenings();
   if (parts[0] === 'inzichten') return renderInsights();
   if (parts[0] === 'pgn') return renderPgn();
+  if (parts[0] === 'uitleg') return renderUitleg();
   return renderHome();
+}
+
+// ---------- uitleg (woordenlijst voor beginners) ----------
+function renderUitleg() {
+  const order = ['eval', 'points', 'accuracy', 'notation', 'classes', 'bar', 'depth', 'auto'];
+  app.innerHTML = `<div class="home uitleg"><h1>Uitleg</h1>
+    <div class="muted">Wat betekenen de getallen, woorden en letters in deze app? Kort en in gewone taal. Overal in de app zie je ook kleine ${info('eval')}-knopjes met dezelfde uitleg.</div>
+    ${order.map(k => `<div class="card" id="u-${k}">${glossaryHtml(k)}</div>`).join('')}
+  </div>`;
 }
 
 // ---------- startpagina ----------
@@ -39,50 +64,113 @@ async function renderHome() {
     <div class="muted">Klik op een partij voor de analyse: elke zet beoordeeld, met uitleg in gewone taal.</div>
     <div class="card settings">
       <label>chess.com-gebruikersnaam<input id="user" value="${esc(user)}" size="16"></label>
-      <label>Analysediepte<select id="depth">${[12, 14, 16, 18].map(d => `<option value="${d}" ${store.setting('depth') === d ? 'selected' : ''}>${d}${d === 12 ? ' (snel)' : d === 14 ? ' (aanbevolen)' : d === 18 ? ' (traag)' : ''}</option>`).join('')}</select></label>
-      ${store.IS_EXTENSION ? `<label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="intercept" ${store.setting('intercept') ? 'checked' : ''}> Game Review-knop op chess.com opent deze analyse</label>` : ''}
-      <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="sound" ${store.setting('sound') ? 'checked' : ''}> Geluid</label>
+      <label>Analysediepte ${info('depth')}<select id="depth">${[12, 14, 16, 18].map(d => `<option value="${d}" ${store.setting('depth') === d ? 'selected' : ''}>${d}${d === 12 ? ' (snel)' : d === 14 ? ' (aanbevolen)' : d === 18 ? ' (traag)' : ''}</option>`).join('')}</select></label>
+      <label>Zetten tonen als ${info('notation')}<select id="notation">${[['both', '♘Nf3 (icoon + letter)'], ['fig', '♘f3 (alleen icoon)'], ['letters', 'Nf3 (alleen letter)']].map(([v, t]) => `<option value="${v}" ${store.setting('notation') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      ${store.IS_EXTENSION ? `<label class="check"><input type="checkbox" id="intercept" ${store.setting('intercept') ? 'checked' : ''}> Game Review-knop op chess.com opent deze analyse</label>` : ''}
+      <label class="check"><input type="checkbox" id="auto" ${store.setting('autoAnalyse') ? 'checked' : ''}> Nieuwe partijen automatisch analyseren ${info('auto')}</label>
+      <label class="check"><input type="checkbox" id="sound" ${store.setting('sound') ? 'checked' : ''}> Geluid</label>
       <button class="btn" id="save">Opslaan</button>
     </div>
     ${store.IS_WEB ? `<div class="notice" style="margin-top:12px">Wil je dat de <b>Game Review</b>-knop op chess.com deze analyse opent? Installeer dan de kleine hulpextensie: <a href="${REPO}#installeren" target="_blank" rel="noopener">uitleg</a>.</div>` : ''}
-    <div class="card"><div id="games"><div class="muted">Partijen laden…</div></div></div>
+    <div class="card"><div id="pend"></div><div id="games"><div class="muted">Partijen laden…</div></div></div>
   </div>`;
   $('#save').addEventListener('click', () => {
     const u = $('#user').value.trim();
     if (u) store.setSetting('user', u);
     store.setSetting('sound', $('#sound').checked);
     store.setSetting('depth', parseInt($('#depth').value, 10));
+    store.setSetting('notation', $('#notation').value);
+    const auto = $('#auto').checked;
+    if (auto && !store.setting('autoAnalyse')) store.setSetting('autoSince', Math.floor(Date.now() / 1000));
+    store.setSetting('autoAnalyse', auto);
     if ($('#intercept')) store.setSetting('intercept', $('#intercept').checked);
+    if (auto) aa.autoCheck();
     renderHome();
   });
   const box = $('#games');
+  const pend = $('#pend');
+  let games, done;
   try {
-    const [games, analyses] = await Promise.all([store.recentGames(user, monthsShown), store.allAnalyses()]);
-    const done = new Map(analyses.map(a => [a.id, a]));
-    if (!games.length) { box.innerHTML = '<div class="muted">Geen partijen gevonden.</div>'; return; }
-    const rows = games.map(g => {
-      const a = done.get(g.id);
-      const pc = g.playerColor;
-      const acc = a ? (a.playerAccuracy ?? a.review?.summary?.[pc]?.accuracy) : null;
-      const opp = pc === 'w' ? g.black : g.white;
-      const res = g.outcome === 'win' ? 'W' : g.outcome === 'loss' ? 'V' : g.outcome === 'draw' ? 'R' : '–';
-      return `<tr class="g" data-id="${g.id}">
-        <td><span class="res ${g.outcome}">${res}</span></td>
-        <td><span class="colordot ${pc || 'w'}"></span>${esc(opp.name)} <span class="muted">(${opp.rating})</span></td>
-        <td class="muted">${esc(g.howNl)}</td>
-        <td class="muted">${Math.ceil(g.plies / 2)} zetten</td>
-        <td class="muted">${fmtDate(g.date)}</td>
-        <td>${acc !== null && acc !== undefined ? `<span class="acc-pill">${acc}%</span>` : '<span class="muted">–</span>'}</td>
-        <td><button class="btn btn-small">${a ? 'Bekijk' : 'Analyseer'}</button></td></tr>`;
-    }).join('');
-    box.innerHTML = `<table class="games"><tr><th></th><th>Tegenstander</th><th>Einde</th><th>Lengte</th><th>Datum</th><th>Nauwk.</th><th></th></tr>${rows}</table>
+    const [g, analyses] = await Promise.all([store.recentGames(user, monthsShown), store.allAnalyses()]);
+    games = g;
+    done = new Map(analyses.map(a => [a.id, a]));
+  } catch (e) {
+    box.innerHTML = `<div class="err">Kon je partijen niet laden: ${esc(e.message)}</div><div style="margin-top:10px"><button class="btn btn-small" id="retry">Opnieuw proberen</button></div>`;
+    $('#retry', box).addEventListener('click', () => renderHome());
+    box.append(backupBar());
+    return;
+  }
+  if (!games.length) { box.innerHTML = '<div class="muted">Geen partijen gevonden.</div>'; return; }
+  const accOf = (g, a) => {
+    const pc = g.playerColor;
+    if (!a || !pc) return null;
+    return a.review?.summary?.[pc]?.accuracy ?? a.accuracy?.[pc] ?? (a.playerColor === pc ? a.playerAccuracy : null);
+  };
+  const status = (g, s) => {
+    if (done.has(g.id)) return '<button class="btn btn-small">Bekijk</button>';
+    if (s.current?.id === g.id) return `<span class="row-busy"><span class="spin"></span>${Math.round((100 * s.current.k) / Math.max(1, s.current.n))}%</span>`;
+    if (s.ids.has(g.id)) return '<span class="muted small">in de rij</span>';
+    return '<button class="btn btn-small">Analyseer</button>';
+  };
+  const rowHtml = (g, s) => {
+    const a = done.get(g.id);
+    const pc = g.playerColor;
+    const acc = accOf(g, a);
+    const opp = pc === 'w' ? g.black : g.white;
+    const res = g.outcome === 'win' ? 'W' : g.outcome === 'loss' ? 'V' : g.outcome === 'draw' ? 'R' : '–';
+    return `<tr class="g" data-id="${g.id}">
+      <td><span class="res ${g.outcome}">${res}</span></td>
+      <td><span class="colordot ${pc || 'w'}"></span>${esc(opp.name)} <span class="muted">(${opp.rating})</span></td>
+      <td class="muted">${esc(g.howNl)}</td>
+      <td class="muted">${Math.ceil(g.plies / 2)} zetten</td>
+      <td class="muted">${fmtDate(g.date)}</td>
+      <td>${acc !== null && acc !== undefined ? `<span class="acc-pill">${acc}%</span>` : '<span class="muted">–</span>'}</td>
+      <td class="st">${status(g, s)}</td></tr>`;
+  };
+  const paintPend = s => {
+    const todo = games.filter(g => !done.has(g.id) && aa.isAnalysable(g));
+    if (s.running) {
+      const cur = s.current;
+      const pct = cur ? (100 * (s.done + cur.k / Math.max(1, cur.n))) / Math.max(1, s.total) : (100 * s.done) / Math.max(1, s.total);
+      pend.innerHTML = `<div class="new-games"><div><b>Analyseren: partij ${Math.min(s.done + 1, s.total)} van ${s.total}</b>${cur?.opponent ? ` <span class="muted">(tegen ${esc(cur.opponent)})</span>` : ''}
+        <div class="progress"><div style="width:${pct.toFixed(0)}%"></div></div>
+        <div class="muted small">Je kunt gewoon verder: bekijk alvast een partij of ga naar een andere pagina. Dit loopt door zolang de app open staat.</div></div>
+        <button class="btn btn-small" id="pend-stop">Stoppen</button></div>`;
+      $('#pend-stop', pend).addEventListener('click', () => aa.stop());
+    } else if (todo.length) {
+      pend.innerHTML = `<div class="new-games"><div><b>${todo.length} ${todo.length === 1 ? 'partij' : 'partijen'}</b> hieronder ${todo.length === 1 ? 'is' : 'zijn'} nog niet geanalyseerd. Analyseer ze in één keer, dan tellen ze ook mee in je training, openingen en inzichten.</div>
+        <button class="btn btn-small btn-green" id="pend-all">${todo.length === 1 ? 'Analyseer deze partij' : `Alle ${todo.length} analyseren`}</button></div>`;
+      $('#pend-all', pend).addEventListener('click', () => aa.enqueue(todo, { fast: true }));
+    } else {
+      pend.innerHTML = '';
+    }
+  };
+  const paint = (s = aa.state()) => {
+    box.innerHTML = `<table class="games"><tr><th></th><th>Tegenstander</th><th>Einde</th><th>Lengte</th><th>Datum</th><th>Nauwk. ${info('accuracy')}</th><th></th></tr>${games.map(g => rowHtml(g, s)).join('')}</table>
       <div style="margin-top:12px"><button class="btn btn-small" id="more">Oudere partijen laden</button></div>`;
     $$('tr.g', box).forEach(tr => tr.addEventListener('click', () => { location.hash = `#/game/${tr.dataset.id}?u=${encodeURIComponent(user)}`; }));
-    $('#more').addEventListener('click', () => { monthsShown++; renderHome(); });
+    $('#more', box).addEventListener('click', () => { monthsShown++; renderHome(); });
     box.append(backupBar());
-  } catch (e) {
-    box.innerHTML = `<div class="err">Kon partijen niet laden: ${esc(e.message)}</div>`;
-  }
+    paintPend(s);
+  };
+  paint();
+  // live bijwerken terwijl er op de achtergrond geanalyseerd wordt
+  const unsub = aa.onChange(s => {
+    if (!box.isConnected) { unsub(); return; }
+    if (s.saved) done.set(s.saved.id, s.saved);
+    // alleen de statuskolom + balk bijwerken (de hele tabel opnieuw tekenen zou je scrollpositie/klik verstoren)
+    for (const tr of $$('tr.g', box)) {
+      const g = games.find(x => x.id === tr.dataset.id);
+      if (!g) continue;
+      const html = status(g, s);
+      const td = $('.st', tr);
+      if (td.innerHTML !== html) td.innerHTML = html;
+      if (s.saved?.id === g.id) tr.outerHTML = rowHtml(g, s);
+    }
+    $$('tr.g', box).forEach(tr => { if (!tr.dataset.bound) { tr.dataset.bound = 1; tr.addEventListener('click', () => { location.hash = `#/game/${tr.dataset.id}?u=${encodeURIComponent(user)}`; }); } });
+    paintPend(s);
+  });
+  $$('tr.g', box).forEach(tr => { tr.dataset.bound = 1; });
 }
 
 // Back-up maken / terugzetten (bijv. om van de oude extensie naar de online app te verhuizen)
@@ -132,15 +220,20 @@ async function renderWelcome() {
     const u = $('#user').value.trim();
     if (!u) return;
     $('#go').disabled = true;
+    $('#werr').innerHTML = '<div class="muted small" style="margin-top:8px">Even kijken bij chess.com…</div>';
     try {
       await store.archives(u);
-    } catch {
-      $('#werr').innerHTML = '<div class="err">Die gebruikersnaam kan ik niet vinden op chess.com. Klopt de spelling?</div>';
-      $('#go').disabled = false;
-      return;
+    } catch (e) {
+      if (e.notFound) {
+        $('#werr').innerHTML = '<div class="err">Die gebruikersnaam kan ik niet vinden op chess.com. Klopt de spelling?</div>';
+        $('#go').disabled = false;
+        return;
+      }
+      // chess.com even onbereikbaar: naam toch opslaan, de startpagina probeert het opnieuw
     }
     store.setSetting('user', u);
     renderHome();
+    aa.autoCheck();
   };
   $('#go').addEventListener('click', go);
   $('#user').addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
@@ -185,7 +278,7 @@ async function renderInsights() {
   root.innerHTML = `<h1>Inzichten</h1><div class="muted">Over ${n} geanalyseerde partijen${store.IS_EXTENSION ? ' (in deze browser)' : ''}.</div>
     <div class="card"><div class="stats-grid">
       <div class="stat"><div class="v">${wins} / ${draws} / ${losses}</div><div class="l">winst / remise / verlies</div></div>
-      <div class="stat"><div class="v">${avgAcc}%</div><div class="l">gemiddelde nauwkeurigheid</div></div>
+      <div class="stat"><div class="v">${avgAcc}%</div><div class="l">gemiddelde nauwkeurigheid ${info('accuracy')}</div></div>
       <div class="stat"><div class="v" style="color:${CLS.blunder.color}">${(sum('blunder') / n).toFixed(1)}</div><div class="l">blunders per partij</div></div>
       <div class="stat"><div class="v" style="color:${CLS.mistake.color}">${(sum('mistake') / n).toFixed(1)}</div><div class="l">fouten per partij</div></div>
       <div class="stat"><div class="v" style="color:${CLS.miss.color}">${(sum('miss') / n).toFixed(1)}</div><div class="l">gemiste kansen per partij</div></div>
@@ -193,7 +286,7 @@ async function renderInsights() {
       <div class="stat"><div class="v">${timeouts}</div><div class="l">verloren op tijd</div></div>
       <div class="stat"><div class="v">${phase('opening')} / ${phase('middlegame')} / ${phase('endgame')}</div><div class="l">nauwkeurigheid opening / midden / eind</div></div>
     </div></div>
-    <div class="card"><div class="section-title">Nauwkeurigheid per partij</div>
+    <div class="card"><div class="section-title">Nauwkeurigheid per partij ${info('accuracy')}</div>
       <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:${H}px;background:var(--panel-2);border-radius:6px;margin-top:8px" preserveAspectRatio="none">
         <line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="#555" stroke-dasharray="4 4"/>
         <polyline points="${pts}" fill="none" stroke="#81b64c" stroke-width="2.5"/></svg>
@@ -229,4 +322,6 @@ function renderPgn() {
 }
 
 window.addEventListener('hashchange', route);
+initInfo();
 route();
+aa.startAuto();

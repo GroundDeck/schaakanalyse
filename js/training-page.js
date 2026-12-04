@@ -5,12 +5,12 @@ import { Chess } from '../vendor/chess.js';
 import * as store from './store.js';
 import { $, $$, h, esc as escRaw, figText } from './util.js';
 import { ICON } from './icons.js';
-import { MODULES, moduleById, buildPuzzlesAsync, recommend, randomEndgame, kingMoves } from '../lib/training.js';
+import { MODULES, moduleById, buildPuzzlesAsync, recommend, startPosition, randomMateIn1, promotedSafely, kingMoves } from '../lib/training.js';
 import { explainCandidate, candidateClass } from '../lib/explain-move.js';
 import { PIECE_NAME } from '../lib/game.js';
-import { createEngine, createEnginePool, poolSize, LiveAnalyser } from './engine-web.js';
-import { analyseGameRecord } from '../lib/analyse-game.js';
+import { createEngine, LiveAnalyser } from './engine-web.js';
 import { playSound, playMove, soundEnabled } from './sound.js';
+import * as aa from './auto-analyse.js';
 
 const esc = s => escRaw(figText(s));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -91,44 +91,48 @@ async function renderOverview(root) {
   const statLine = m => {
     const mp = prog.modules?.[m.id] || {};
     if (m.kind === 'endgame') {
-      const parts = [`${mp.solves?.length || 0}× mat gegeven`];
+      const parts = [`${mp.solves?.length || 0}× ${m.goal === 'promote' ? 'een dame gehaald' : 'mat gegeven'}`];
       if (mp.stalemates) parts.push(`${mp.stalemates}× pat`);
       if (mp.best) parts.push(`snelste: ${mp.best} zetten`);
       return parts.join(' · ');
     }
+    if (m.kind === 'drill') return `${mp.solves?.length || 0}× opgelost${mp.tries ? ` · ${mp.tries}× mis` : ''}`;
     const n = count(m.id);
     if (!n) return 'Nog geen stellingen: analyseer eerst een paar partijen.';
     return `${solvedIn(m.id)} van ${n} opgelost`;
   };
   const pct = m => {
     if (m.kind === 'endgame') return Math.min(100, ((prog.modules?.[m.id]?.solves?.length || 0) / 5) * 100);
+    if (m.kind === 'drill') return Math.min(100, ((prog.modules?.[m.id]?.solves?.length || 0) / 20) * 100);
     const n = count(m.id);
     return n ? Math.min(100, (100 * solvedIn(m.id)) / n) : 0;
   };
   const reasonOf = id => recs.find(r => r.id === id)?.reason || '';
-
-  root.innerHTML = `<div class="home training">
-    <h1>Training</h1>
-    <div class="muted">Oefeningen uit je eigen partijen en de basis-eindspelen. De app kiest wat je het meest helpt, op basis van ${games === 1 ? 'je laatste partij' : games ? `je laatste ${games} partijen` : 'je partijen'}.</div>
-    <div id="tr-new"></div>
-    <div class="card rec-card">
-      <div class="rec-label">${ICON.target} Aanbevolen voor jou</div>
-      <div class="rec-main">
-        <div class="mod-icon big">${topMod.icon}</div>
-        <div class="rec-text"><h2>${esc(topMod.title)}</h2><div class="rec-sub">${esc(topMod.sub)}</div><p>${esc(top.reason)}</p></div>
-        <a class="btn btn-green" href="#/training/${topMod.id}">Start</a>
-      </div>
-    </div>
-    <div class="mod-grid">
-      ${MODULES.map(m => `<a class="mod-card ${m.id === top.id ? 'is-rec' : ''}" href="#/training/${m.id}">
+  const card = m => `<a class="mod-card ${m.id === top.id ? 'is-rec' : ''}" href="#/training/${m.id}">
         ${m.id === top.id ? '<span class="mod-flag">Aanbevolen</span>' : ''}
-        <div class="mod-top"><div class="mod-icon">${m.icon}</div><div><div class="mod-title">${esc(m.title)}</div><div class="mod-sub">${esc(m.sub)}</div></div></div>
+        <div class="mod-top"><div class="mod-icon ${m.icon.length > 1 ? 'small' : ''}">${m.icon}</div><div><div class="mod-title">${esc(m.title)}</div><div class="mod-sub">${esc(m.sub)}</div></div></div>
         <div class="mod-desc">${esc(m.desc)}</div>
         <div class="mod-why">${esc(reasonOf(m.id))}</div>
         <div class="mod-prog"><div style="width:${pct(m).toFixed(0)}%"></div></div>
         <div class="mod-stat">${esc(statLine(m))}</div>
-      </a>`).join('')}
+      </a>`;
+
+  root.innerHTML = `<div class="home training">
+    <h1>Training</h1>
+    <div class="muted">Basisoefeningen en oefeningen uit je eigen partijen. De app kiest wat je het meest helpt, op basis van ${games === 1 ? 'je laatste partij' : games ? `je laatste ${games} partijen` : 'je partijen'}.</div>
+    <div id="tr-new"></div>
+    <div class="card rec-card">
+      <div class="rec-label">${ICON.target} Aanbevolen voor jou</div>
+      <div class="rec-main">
+        <div class="mod-icon big ${topMod.icon.length > 1 ? 'small' : ''}">${topMod.icon}</div>
+        <div class="rec-text"><h2>${esc(topMod.title)}</h2><div class="rec-sub">${esc(topMod.sub)}</div><p>${esc(top.reason)}</p></div>
+        <a class="btn btn-green" href="#/training/${topMod.id}">Start</a>
+      </div>
     </div>
+    <h2 class="tr-group">Basistraining <span class="muted small">altijd beschikbaar, met zo min mogelijk stukken</span></h2>
+    <div class="mod-grid">${MODULES.filter(m => m.group === 'basis').map(card).join('')}</div>
+    <h2 class="tr-group">Uit je eigen partijen <span class="muted small">stellingen waar het bij jou misging</span></h2>
+    <div class="mod-grid">${MODULES.filter(m => m.group !== 'basis').map(card).join('')}</div>
     <p class="muted small" style="margin-top:14px">Hoe kiest de app? Hij telt in je laatste partijen hoe vaak je pat zette terwijl je gewonnen stond, stukken liet hangen, gratis materiaal liet liggen en mat miste. Wat het vaakst misgaat (vergeleken met een haalbaar doel) komt bovenaan. Oefen je ergens veel op, dan schuift de volgende vanzelf naar boven. Dit wordt elke keer opnieuw uitgerekend uit je geanalyseerde partijen: nieuwe fouten geven vanzelf nieuwe oefeningen, ook zonder update van de app.</p>
   </div>`;
   checkNewGames(root, data);
@@ -136,46 +140,42 @@ async function renderOverview(root) {
 
 // Nieuwe partijen die nog niet geanalyseerd zijn? Dan kun je ze hier in één keer laten analyseren,
 // zodat hun fouten meetellen in de aanbeveling en de oefeningen.
+// Alle partijen van de laatste maand die nog niet geanalyseerd zijn (geen maximum meer: na "Alle N analyseren" is de balk weg).
 async function checkNewGames(root, data) {
   const box = $('#tr-new', root);
   const user = store.setting('user');
   if (!box || !user) return;
   let recent;
-  try { recent = await store.recentGames(user, 1, 0, 12000); } catch { return; }
+  try { recent = await store.recentGames(user, 1, 0, 40000); } catch { return; }
   const have = new Set(data.analyses.map(a => a.id));
-  const todo = recent.filter(g => !have.has(g.id) && g.pgn && (g.plies || 0) >= 6 && ['win', 'loss', 'draw'].includes(g.outcome)).slice(0, 10);
-  if (!box.isConnected || !todo.length) return;
-  box.innerHTML = `<div class="card new-games"><div><b>${todo.length} ${todo.length === 1 ? 'nieuwe partij' : 'nieuwe partijen'}</b> nog niet geanalyseerd. Analyseer ze, dan tellen de fouten daaruit mee in je oefeningen en de aanbeveling.</div><button class="btn btn-small btn-green">Analyseer nu</button></div>`;
-  $('button', box).addEventListener('click', () => analyseBatch(root, box, todo));
-}
-
-async function analyseBatch(root, box, todo) {
-  box.innerHTML = '<div class="card new-games"><div style="flex:1"><b>Analyseren…</b> <span class="muted" id="nb-txt">engines starten</span><div class="progress"><div style="width:0%"></div></div></div></div>';
-  const txt = $('#nb-txt', box);
-  const bar = $('.progress > div', box);
-  let engines = [];
-  try {
-    engines = await createEnginePool(poolSize());
-    const openings = await store.openings();
-    for (let i = 0; i < todo.length; i++) {
-      if (!box.isConnected) break;
-      const rec = todo[i];
-      txt.textContent = `partij ${i + 1} van ${todo.length}${rec.opponent ? ` (tegen ${rec.opponent})` : ''}`;
-      const a = await analyseGameRecord(engines, rec, {
-        depth: 12, multipv: 3, movetime: 1500, openings,
-        shouldStop: () => !box.isConnected,
-        onProgress: (k, n) => { bar.style.width = `${((100 * (i + k / n)) / todo.length).toFixed(0)}%`; },
-      });
-      await store.saveAnalysis(a);
+  const todoAll = () => recent.filter(g => !have.has(g.id) && aa.isAnalysable(g));
+  let changed = false;
+  const paint = s => {
+    if (!box.isConnected) return false;
+    if (s.running) {
+      const cur = s.current;
+      const pct = cur ? (100 * (s.done + cur.k / Math.max(1, cur.n))) / Math.max(1, s.total) : (100 * s.done) / Math.max(1, s.total);
+      box.innerHTML = `<div class="card new-games"><div><b>Analyseren: partij ${Math.min(s.done + 1, s.total)} van ${s.total}</b>${cur?.opponent ? ` <span class="muted">(tegen ${esc(cur.opponent)})</span>` : ''}<div class="progress"><div style="width:${pct.toFixed(0)}%"></div></div><div class="muted small">Je kunt intussen gewoon oefenen. Zodra het klaar is, ververst deze pagina de aanbeveling.</div></div><button class="btn btn-small">Stoppen</button></div>`;
+      $('button', box).addEventListener('click', () => aa.stop());
+      return true;
     }
-  } catch (e) {
-    if (box.isConnected) box.innerHTML = `<div class="err">Analyse mislukt: ${esc(e.message)}</div>`;
-    return;
-  } finally {
-    engines.forEach(e => e.terminate());
-  }
-  dataCache = null;
-  if (box.isConnected) renderOverview(root);
+    const todo = todoAll();
+    if (!todo.length) { box.innerHTML = ''; return true; }
+    box.innerHTML = `<div class="card new-games"><div><b>${todo.length} ${todo.length === 1 ? 'partij' : 'partijen'}</b> van de afgelopen maand ${todo.length === 1 ? 'is' : 'zijn'} nog niet geanalyseerd. Analyseer ze, dan tellen de fouten daaruit mee in je oefeningen en de aanbeveling.</div><button class="btn btn-small btn-green">${todo.length === 1 ? 'Analyseer deze partij' : `Alle ${todo.length} analyseren`}</button></div>`;
+    $('button', box).addEventListener('click', () => aa.enqueue(todo, { fast: true }));
+    return true;
+  };
+  paint(aa.state());
+  const unsub = aa.onChange(s => {
+    if (s.saved) { have.add(s.saved.id); changed = true; }
+    if (!paint(s)) { unsub(); return; }
+    // klaar: oefeningen en aanbeveling opnieuw uitrekenen met de nieuwe partijen
+    if (!s.running && changed && !$('.session', root)) {
+      unsub();
+      dataCache = null;
+      renderOverview(root);
+    }
+  });
 }
 
 // ---------- sessie ----------
@@ -184,7 +184,7 @@ async function renderSession(root, id) {
   if (!mod) { location.hash = '#/training'; return; }
   root.innerHTML = '<div class="home"><h1>Training</h1><div class="muted" id="tr-status">Laden…</div></div>';
   let data = { puzzles: {} };
-  if (mod.kind !== 'endgame') {
+  if (mod.kind !== 'endgame' && mod.kind !== 'drill') {
     try {
       data = await loadData(t => { const s = $('#tr-status', root); if (s) s.textContent = t; });
     } catch (e) {
@@ -233,7 +233,7 @@ class Session {
           <div class="player-bar" id="pb-bottom"></div>
         </div>
         <aside class="panel">
-          <div class="panel-head"><a class="head-btn left" href="#/training" title="Terug naar training">${ICON.back}</a>${m.icon.length === 1 && /[♕♖]/.test(m.icon) ? `<span class="head-fig">${m.icon}</span>` : ICON.target} ${escRaw(m.title)}<button class="head-btn" id="snd" title="Geluid aan/uit">${soundEnabled() ? ICON.sound : ICON.mute}</button></div>
+          <div class="panel-head"><a class="head-btn left" href="#/training" title="Terug naar training">${ICON.back}</a>${/^[♔♕♖♗♘♙]+$/.test(m.icon) ? `<span class="head-fig">${m.icon}</span>` : ICON.target} ${escRaw(m.title)}<button class="head-btn" id="snd" title="Geluid aan/uit">${soundEnabled() ? ICON.sound : ICON.mute}</button></div>
           <div class="panel-body" id="pbody"></div>
         </aside>
       </div>`;
@@ -279,7 +279,11 @@ class Session {
     this.token++;
     this.live.cancel();
     const m = this.mod;
-    if (m.kind === 'endgame') return this.startGame(randomEndgame(m.piece), null);
+    if (m.kind === 'endgame') return this.startGame(startPosition(m), null);
+    if (m.kind === 'drill') {
+      const d = randomMateIn1();
+      return this.startPuzzle({ id: null, drill: true, fen: d.fen, n: 1, solution: [d.solutions[0]], solutions: d.solutions, set: d.set, mine: true });
+    }
     const solved = progress().solved || {};
     const skipped = this.skipped ||= new Set();
     let p = this.list.find(x => !solved[x.id] && !skipped.has(x.id));
@@ -291,9 +295,12 @@ class Session {
 
   skip() {
     const cur = this.pz?.p || this.g?.puzzle;
-    if (cur) (this.skipped ||= new Set()).add(cur.id);
+    if (cur?.id) (this.skipped ||= new Set()).add(cur.id);
     this.next();
   }
+
+  // "Mat zien" en de mat-in-1-basispuzzels: controleren op mat (niet op engine-score)
+  isMate() { return this.mod.id === 'mate' || !!this.pz?.p.drill; }
 
   renderEmpty() {
     this.g = null;
@@ -388,6 +395,21 @@ class Session {
     playMove(mv.san);
     g.hint = null;
     g.msg = null;
+    // Pion naar de overkant: gelukt zodra de nieuwe dame veilig staat
+    if (this.mod.goal === 'promote' && mv.promotion) {
+      if (promotedSafely(g.chess.fen(), mv.to) && !g.chess.isStalemate()) {
+        const moves = this.userMoveCount();
+        g.over = { ok: true, text: `Je pion is een dame geworden, in ${moves} ${moves === 1 ? 'zet' : 'zetten'}! Goed gedaan. Met koning en dame geef je nu makkelijk mat (oefen dat bij "Mat met dame").` };
+        recordSolve(this.mod.id);
+        const p = progress();
+        const mp = modProgress(p, this.mod.id);
+        if (!mp.best || moves < mp.best) { mp.best = moves; saveProgress(p); }
+        setTimeout(() => playSound('good'), 450);
+        this.updateGame();
+        return;
+      }
+      g.msg = { ok: false, text: 'Let op: je nieuwe dame staat niet gedekt en kan geslagen worden.' };
+    }
     if (this.checkGameOver()) return;
     this.updateGame();
     this.defend();
@@ -418,7 +440,9 @@ class Session {
       recordStat(this.mod.id, 'stalemates');
       playSound('wrong');
     } else if (c.isInsufficientMaterial()) {
-      g.over = { ok: false, text: 'Remise: er is niet genoeg materiaal meer om mat te geven. Was je stuk niet gedekt? Neem een paar zetten terug.' };
+      g.over = { ok: false, text: this.mod.goal === 'promote'
+        ? 'Je pion (of nieuwe dame) is geslagen, dus het is remise. Tip: houd je koning dicht bij de pion, vóór de pion. Neem een paar zetten terug.'
+        : 'Remise: er is niet genoeg materiaal meer om mat te geven. Was je stuk niet gedekt? Neem een paar zetten terug.' };
       playSound('wrong');
     } else if (c.isThreefoldRepetition()) {
       g.over = { ok: false, text: 'Remise door herhaling van zetten (drie keer dezelfde stelling). Probeer steeds vooruitgang te boeken.' };
@@ -523,11 +547,13 @@ class Session {
     else if (g.thinking) status = '<div>De computer denkt na…</div>';
     else status = `<div>${last ? `De computer speelde <b>${esc(last.san)}</b>. ` : ''}Jij bent aan zet (${COLOR_NL[g.userColor]}).</div>`;
     const intro = m.kind === 'endgame'
-      ? `Geef mat met je ${PIECE_NAME[m.piece]} en koning. De computer verdedigt zo goed mogelijk.`
+      ? m.intro || `Geef mat met je ${PIECE_NAME[m.piece]} en koning. De computer verdedigt zo goed mogelijk.`
       : `${g.puzzle?.notWon ? 'In de partij won je deze stelling niet. ' : ''}Je staat gewonnen. Maak het af: geef mat, laat niets hangen en zet niet per ongeluk pat.`;
     const zetten = k => `${k} ${k === 1 ? 'zet' : 'zetten'}`;
     let goal = '';
-    if (g.mateStart && !g.over) {
+    if (m.goal === 'promote' && !g.over) {
+      goal = `<div class="words">Doel: zet je pion op de laatste rij (rij ${g.userColor === 'w' ? 8 : 1}), zonder dat hij geslagen wordt.</div>`;
+    } else if (g.mateStart && !g.over) {
       goal = `<div class="words">Doel: mat in ${zetten(g.mateStart)} (perfect spel). Jij bent op zet ${this.userMoveCount() + (myTurn ? 1 : 0)}.`;
       if (hist.length && g.mateLeft) goal += ` Vanaf hier kan het nog in ${zetten(g.mateLeft)}.`;
       goal += '</div>';
@@ -604,7 +630,7 @@ class Session {
     playMove(mv.san);
     const uci = mv.from + mv.to + (mv.promotion || '');
     z.hintSq = null;
-    if (this.mod.id === 'mate') return this.checkMate(z, uci, mv);
+    if (this.isMate()) return this.checkMate(z, uci, mv);
     return this.checkBest(z, fenBefore, uci);
   }
 
@@ -706,8 +732,8 @@ class Session {
     this.resetPuzzlePosition();
     z.showSolution = true;
     const p = z.p;
-    const uci = this.mod.id === 'mate' ? p.solution[0] : p.lines[0].uci;
-    const l = this.mod.id === 'mate' ? { uci, pv: p.solution, mate: z.color === 'w' ? p.n : -p.n } : p.lines[0];
+    const uci = this.isMate() ? p.solution[0] : p.lines[0].uci;
+    const l = this.isMate() ? { uci, pv: p.solution, mate: z.color === 'w' ? p.n : -p.n } : p.lines[0];
     const why = explainCandidate(p.fen, uci, { pv: l.pv, mate: l.mate, cp: l.cp, you: true });
     z.msg = { ok: null, text: `De oplossing is ${why.san}: ${why.reasons.slice(0, 2).join(' ')} Speel hem op het bord.` };
     z.solutionUci = uci;
@@ -716,8 +742,8 @@ class Session {
 
   hintPuzzle() {
     const z = this.pz;
-    const uci = this.mod.id === 'mate' ? z.p.solution[0] : z.p.lines[0].uci;
-    if (z.stage > 0 && this.mod.id === 'mate') {
+    const uci = this.isMate() ? z.p.solution[0] : z.p.lines[0].uci;
+    if (z.stage > 0 && this.isMate()) {
       // na een eigen variant: laat de engine-zet zien vanaf de huidige stelling
       const fen = z.chess.fen();
       this.live.analyse(fen, { depth: 12, multipv: 1, movetime: 800 }).then(res => {
@@ -751,7 +777,12 @@ class Session {
     body.innerHTML = '';
     const side = COLOR_NL[z.color];
     let task;
-    if (m.id === 'mate') {
+    if (p.drill) {
+      const tip = p.set === 'r' ? 'Een toren geeft mat langs de rand, als je koning de rij ervoor afsluit.'
+        : p.set === 'q' ? 'De dame kan vlak naast de koning staan, als je eigen koning haar dekt. Of langs de rand.'
+          : 'Eén stuk geeft schaak, het andere sluit de ontsnappingsvelden af.';
+      task = `${side[0].toUpperCase() + side.slice(1)} aan zet: <b>geef mat in 1</b>. ${tip}`;
+    } else if (m.id === 'mate') {
       const who = p.mine ? '' : `In deze partij kon ${escRaw(p.opponent || 'je tegenstander')} hier mat geven. `;
       task = `${who}${side[0].toUpperCase() + side.slice(1)} aan zet: <b>geef mat in ${p.n}</b>. Tip: bekijk eerst alle schaakzetten.`;
       if (p.mine && p.playedSan) task += `<div class="words">In de partij speelde je ${esc(p.playedSan)}${p.playedSan.includes('#') ? '.' : ' en miste je het mat.'}</div>`;
@@ -773,6 +804,12 @@ class Session {
     const nx = btn(`${ICON.next} ${z.solved ? 'Volgende oefening' : 'Overslaan'}`, () => (z.solved ? this.next() : this.skip()), z.solved ? 'btn-green big-next' : '');
     nx.disabled = false;
     body.append(acts);
+    if (p.drill) {
+      const mp = progress().modules?.[m.id] || {};
+      body.append(h(`<p class="muted small">${mp.solves?.length || 0}× opgelost. Elke puzzel is nieuw (door de computer gemaakt), dus je kunt eindeloos oefenen.</p>`));
+      if (m.tips) body.append(h(`<div class="tips"><div class="section-title">Zo herken je een mat</div><ol>${m.tips.map(t => `<li>${t}</li>`).join('')}</ol></div>`));
+      return;
+    }
     body.append(this.sourceLine(p));
     const solved = Object.keys(progress().solved || {}).filter(k => k.endsWith(':' + m.id)).length;
     body.append(h(`<p class="muted small">${solved} van ${this.list.length} opgelost in dit onderdeel. Opgeloste oefeningen komen niet meer terug, overgeslagen wel (later).</p>`));

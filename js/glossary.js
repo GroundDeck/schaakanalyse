@@ -1,0 +1,104 @@
+// Korte uitleg van schaakwoorden en getallen, voor beginners.
+// Gebruikt in de ⓘ-knopjes (info('eval')) en op de pagina Uitleg.
+import { CLS, CLS_ORDER } from '../lib/review.js';
+import { CLS_HELP, clsIcon } from './icons.js';
+
+export const GLOSSARY = {
+  eval: {
+    title: 'De getallen +1,5 en −0,8 (evaluatie)',
+    text: `De computer zegt met één getal <b>wie er beter staat en hoeveel</b>.
+      <ul><li><b>+</b> = goed voor wit, <b>−</b> = goed voor zwart.</li>
+      <li>Het getal is in <b>pionnen</b>: +1 betekent dat wit ongeveer zo goed staat alsof hij één pion meer heeft. +3 is ongeveer een paard of loper meer.</li>
+      <li>Tussen −0,5 en +0,5: ongeveer gelijk. Vanaf ±3: meestal gewonnen.</li>
+      <li><b>M3</b> = er is een mat in 3 zetten. −M3 = zwart kan mat geven.</li></ul>`,
+  },
+  points: {
+    title: 'Hoeveel is een stuk waard?',
+    text: `Pion <b>1</b> · paard <b>3</b> · loper <b>3</b> · toren <b>5</b> · dame <b>9</b>. De koning kun je niet ruilen.
+      Zo zie je of een ruil goed is: geef je een toren (5) voor een paard (3), dan verlies je 2 punten.`,
+  },
+  accuracy: {
+    title: 'Nauwkeurigheid',
+    text: `Hoe dicht je zetten bij de beste zetten van de computer zaten, van <b>0 tot 100%</b>.
+      <ul><li>100% = elke zet net zo goed als de computer. Dat haalt bijna niemand.</li>
+      <li>Elke fout kost procenten, een blunder het meest.</li>
+      <li>Het zegt niet wie er won: je kunt winnen met 50% en verliezen met 80%.</li></ul>
+      Vergelijk het vooral met je <b>eigen</b> eerdere partijen (zie Inzichten): gaat je gemiddelde omhoog, dan word je beter.`,
+  },
+  notation: {
+    title: 'Zetten lezen (notatie)',
+    text: `<b>♘Nf3</b> betekent: paard naar f3. De letter is het stuk, in het Engels (zoals op chess.com):
+      <ul><li><b>K</b> = koning (King) · <b>Q</b> = dame (Queen) · <b>R</b> = toren (Rook) · <b>B</b> = loper (Bishop) · <b>N</b> = paard (kNight)</li>
+      <li>Geen letter = een pion: <b>e4</b> is een pion naar e4.</li>
+      <li><b>x</b> = slaat: ♗Bxe5 = loper slaat op e5. <b>exd5</b> = pion van de e-lijn slaat op d5.</li>
+      <li><b>+</b> = schaak · <b>#</b> = schaakmat · <b>O-O</b> = korte rokade · <b>O-O-O</b> = lange rokade · <b>e8=Q</b> = pion wordt een dame.</li>
+      <li><b>12.</b> = zet 12 van wit, <b>12...</b> = zet 12 van zwart.</li></ul>
+      Het veld: eerst de kolom (a tot h, van links naar rechts gezien vanaf wit), dan de rij (1 tot 8, vanaf wit).
+      Beweeg je muis over een zet in de zettenlijst: dan staat er in gewone woorden wat hij betekent.`,
+  },
+  classes: {
+    title: 'De beoordelingen (Blunder, Goed, …)',
+    html: () => `<div class="legend">${CLS_ORDER.map(k => `${clsIcon(k, 20)}<div><b style="color:${CLS[k].color}">${CLS[k].label}</b>: ${CLS_HELP[k]}</div>`).join('')}</div>`,
+  },
+  bar: {
+    title: 'De balk naast het bord',
+    text: 'Dezelfde evaluatie als een balk: hoe meer wit, hoe beter wit staat. In het midden = gelijk. Het getal staat aan de kant van wie voor staat.',
+  },
+  depth: {
+    title: 'Analysediepte',
+    text: 'Hoeveel zetten de computer vooruit rekent. Hoger = preciezer, maar trager. 14 is voor onze partijen ruim genoeg: fouten van mensen ziet de computer dan allemaal.',
+  },
+  auto: {
+    title: 'Automatisch analyseren',
+    text: `Staat de app open (in een tabblad), dan kijkt hij elke paar minuten of je een nieuwe partij hebt uitgespeeld, en analyseert die meteen.
+      Partijen die nog bezig zijn, staan nog niet in de openbare archieven van chess.com en worden dus nooit geanalyseerd.
+      De computer rekent op jouw eigen pc, daarom alleen als de app open staat, en rustig (met 2 rekenkernen).`,
+  },
+};
+
+export function glossaryHtml(key) {
+  const g = GLOSSARY[key];
+  if (!g) return '';
+  return `<div class="info-title">${g.title}</div><div class="info-text">${g.html ? g.html() : g.text}</div>`;
+}
+
+// Klein ⓘ-knopje; de uitleg verschijnt bij klikken (of met de muis erop)
+export function info(key, label = '') {
+  return `<button type="button" class="info-btn" data-info="${key}" aria-label="Uitleg: ${GLOSSARY[key]?.title || key}">${label || 'i'}</button>`;
+}
+
+let pop = null;
+let popFor = null;
+function hidePop() { pop?.remove(); pop = null; popFor = null; }
+function showPop(btn) {
+  if (popFor === btn) return;
+  hidePop();
+  pop = document.createElement('div');
+  pop.className = 'info-pop';
+  pop.innerHTML = glossaryHtml(btn.dataset.info) + '<a class="info-more" href="#/uitleg">Alle uitleg</a>';
+  document.body.append(pop);
+  popFor = btn;
+  const r = btn.getBoundingClientRect();
+  const w = Math.min(340, window.innerWidth - 16);
+  pop.style.width = `${w}px`;
+  let left = r.left + r.width / 2 - w / 2;
+  left = Math.max(8, Math.min(window.innerWidth - w - 8, left));
+  pop.style.left = `${left + window.scrollX}px`;
+  const below = r.bottom + 8;
+  const ph = pop.offsetHeight;
+  const top = below + ph > window.innerHeight - 8 && r.top - ph - 8 > 8 ? r.top - ph - 8 : below;
+  pop.style.top = `${top + window.scrollY}px`;
+}
+export function initInfo() {
+  document.addEventListener('click', e => {
+    const btn = e.target.closest?.('.info-btn');
+    if (btn) { e.preventDefault(); e.stopPropagation(); popFor === btn ? hidePop() : showPop(btn); return; }
+    if (pop && !e.target.closest('.info-pop')) hidePop();
+  }, true);
+  document.addEventListener('mouseover', e => {
+    const btn = e.target.closest?.('.info-btn');
+    if (btn && matchMedia('(hover: hover)').matches) showPop(btn);
+  });
+  window.addEventListener('hashchange', hidePop);
+  window.addEventListener('keydown', e => { if (e.key === 'Escape') hidePop(); });
+}

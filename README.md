@@ -5,9 +5,13 @@ Analyse van je **afgelopen** chess.com-partijen, zoals Game Review, maar gratis 
 - **Analyse per zet:** Stockfish 19 (lite, WASM) draait in je eigen browser. Elke zet krijgt een beoordeling (Briljant … Blunder) met uitleg, voor jou én voor je tegenstander.
 - **Goede zetten per stelling** met de reden erbij; beweeg erover om ze op het bord te zien.
 - **Probeer opnieuw / speel vanaf hier** tegen de computer op het niveau van je tegenstander.
-- **Training** uit je eigen partijen (mat zien, gratis stukken, blundercheck, gewonnen stelling afmaken) en mat met dame/toren met pat-waarschuwing. De app wijst aan wat je het meest helpt.
+- **Automatisch analyseren:** staat de app open, dan worden nieuwe afgelopen partijen vanzelf geanalyseerd. Met **Alle X analyseren** werk je je recente partijen in één keer bij. Per partij: **Opnieuw analyseren** of je kant wijzigen.
+- **Training:** basisoefeningen met zo min mogelijk stukken (mat in 1, trapjesmat, mat met dame/toren, pion naar de overkant) en oefeningen uit je eigen partijen (mat zien, gratis stukken, blundercheck, gewonnen stelling afmaken). De app wijst aan wat je het meest helpt.
 - **Openingen** met je eigen resultaten: per zet je score, je openingen per familie en fouten die je vaker maakt.
+- **Voor beginners:** zetten met icoon én letter (♘Nf3), uitleg in gewone woorden als je over een zet beweegt, ⓘ-knopjes en een pagina **Uitleg** (wat betekent +1,5, wat is nauwkeurigheid …).
 - Eigen houtgeluiden bij zetten.
+
+**Waar draait de engine?** In je eigen browser, op je eigen computer (WebAssembly in Web Workers). GitHub levert alleen de bestanden; er gaat geen partij of zet naar een server. Hoe sneller je computer, hoe sneller de analyse.
 
 **Online app:** <https://grounddeck.github.io/schaakanalyse/>
 

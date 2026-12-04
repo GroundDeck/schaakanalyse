@@ -8,7 +8,7 @@ export const IS_SERVER = !IS_EXTENSION && location.protocol.startsWith('http') &
 export const IS_WEB = !IS_EXTENSION && !IS_SERVER && location.protocol.startsWith('http');
 
 // ---------- instellingen ----------
-const DEFAULTS = { user: '', depth: 14, showBest: true, intercept: true, sound: true, training: null };
+const DEFAULTS = { user: '', depth: 14, showBest: true, intercept: true, sound: true, training: null, autoAnalyse: true, autoSince: null, notation: 'both' };
 export function setting(key) {
   const v = localStorage.getItem('sa.' + key);
   return v === null ? DEFAULTS[key] : JSON.parse(v);
@@ -133,10 +133,37 @@ export async function guessUser() {
 
 // ---------- chess.com Public API ----------
 const API = 'https://api.chess.com/pub/player';
-async function getJson(url, timeoutMs = 20000) {
-  const r = await fetch(url, AbortSignal.timeout ? { signal: AbortSignal.timeout(timeoutMs) } : {});
-  if (!r.ok) throw new Error(`chess.com gaf ${r.status} voor ${url}`);
-  return r.json();
+// Zelfde verzoek tegelijk (bijv. startpagina + automatisch analyseren) of binnen een minuut: één keer ophalen.
+const jsonCache = new Map(); // url -> { t, p }
+function getJson(url, timeoutMs = 45000, maxAge = 60000) {
+  const hit = jsonCache.get(url);
+  if (hit && Date.now() - hit.t < maxAge) return hit.p;
+  const p = (async () => {
+    let r;
+    // Eén keer opnieuw proberen bij een haperende verbinding (chess.com is soms traag); niet bij "niet gevonden".
+    for (let attempt = 0; ; attempt++) {
+      try {
+        r = await fetch(url, AbortSignal.timeout ? { signal: AbortSignal.timeout(timeoutMs) } : {});
+        if (r.ok || r.status === 404 || attempt >= 1) break;
+      } catch (e) {
+        if (attempt >= 1) {
+          const err = new Error(e.name === 'TimeoutError' ? 'chess.com reageert niet op tijd. Probeer het zo nog eens.' : `chess.com is niet bereikbaar (${e.message}).`);
+          err.network = true;
+          throw err;
+        }
+      }
+      await new Promise(res => setTimeout(res, 1500));
+    }
+    if (!r.ok) {
+      const err = new Error(r.status === 404 ? 'Niet gevonden op chess.com.' : `chess.com gaf foutcode ${r.status}.`);
+      err.notFound = r.status === 404;
+      throw err;
+    }
+    return r.json();
+  })();
+  jsonCache.set(url, { t: Date.now(), p });
+  p.catch(() => jsonCache.delete(url));
+  return p;
 }
 export async function archives(user, timeoutMs) {
   const j = await getJson(`${API}/${encodeURIComponent(user.toLowerCase())}/games/archives`, timeoutMs);
@@ -148,7 +175,7 @@ export async function monthGames(url, timeoutMs) {
 }
 
 // Partijen van de laatste maanden (maanden tegelijk ophalen = sneller).
-export async function recentGames(user, months = 1, skip = 0, timeoutMs = 20000) {
+export async function recentGames(user, months = 1, skip = 0, timeoutMs = 45000) {
   const list = (await archives(user, timeoutMs)).reverse().slice(skip, skip + months);
   const out = [];
   const perMonth = await Promise.all(list.map(url => monthGames(url, timeoutMs)));
