@@ -221,6 +221,9 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(255,
 .coach .bubble .mvlink.game { color: #3d7a12; }
 .coach .bubble .mvlink:hover { background: #5c8bb026; }
 .retry-msg .mvlink { color: inherit; }
+/* zet die nu op het bord staat (bij bewegen) + de zetten ervoor in dezelfde variant */
+.mvlink.pv-past, .coach .bubble .mvlink.pv-past { background: #5c8bb026; }
+.mvlink.pv-on, .coach .bubble .mvlink.pv-on { background: #5c8bb0; color: #fff; border-bottom-color: transparent; }
 .spoiler {
   display: inline-block; background: #e4e4e4; color: #777; font-style: italic; font-weight: 600; font-size: 12.5px;
   padding: 0 7px; border-radius: 4px; cursor: pointer; border: 1px dashed #aaa;
@@ -306,6 +309,8 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(255,
 .coach .explore-line span { background: #0000000d; cursor: pointer; }
 .coach .explore-line span:hover { background: #5c8bb033; }
 .coach .explore-line span.cur { background: #5c8bb0; color: #fff; }
+.coach .explore-line span.future { opacity: .5; font-weight: 600; }
+.coach .explore-line span.future:hover { opacity: .85; }
 .retry-msg { padding: 10px; border-radius: 6px; font-weight: 700; }
 .retry-msg.ok { background: #81b64c33; color: #c9f39b; }
 .retry-msg.no { background: #fa412d33; color: #ffb3a9; }

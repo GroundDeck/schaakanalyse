@@ -141,6 +141,8 @@ class ReviewView {
     this.preview = null;
     this.links = [];
     this.hoverLink = null;
+    this.leaveT = null;
+    this.chainSeq = 0;
     this.playLevelId = null;
     this.botEngine = null;
     this.explCache = new Map();
@@ -213,17 +215,20 @@ class ReviewView {
     const panel = $('.panel', this.root);
     panel.addEventListener('mouseover', e => {
       const a = e.target.closest('.mvlink');
-      if (!a || a === this.hoverLink) return;
-      this.hoverLink = a;
-      this.linkPreview(this.links[+a.dataset.k]);
+      if (!a) return;
+      clearTimeout(this.leaveT);
+      if (a === this.hoverLink) return;
+      this.linkPreview(this.links[+a.dataset.k], a);
     });
     panel.addEventListener('mouseout', e => {
       const a = e.target.closest('.mvlink');
       if (!a || (e.relatedTarget && a.contains(e.relatedTarget))) return;
-      this.hoverLink = null;
-      this.clearPreview();
+      // Even wachten: tussen twee zetten zit een spatie (of een regelovergang). Zonder pauze sprong het bord
+      // daar steeds terug naar de partij en meteen weer vooruit.
+      clearTimeout(this.leaveT);
+      this.leaveT = setTimeout(() => this.clearPreview(), 400);
     });
-    panel.addEventListener('mouseleave', () => { this.hoverLink = null; this.clearPreview(); });
+    panel.addEventListener('mouseleave', () => { clearTimeout(this.leaveT); this.clearPreview(); });
     panel.addEventListener('click', e => {
       const sp = e.target.closest('.spoiler');
       if (sp) { e.preventDefault(); e.stopPropagation(); this.setShowBest(true); return; }
@@ -231,7 +236,8 @@ class ReviewView {
       if (!a) return;
       e.preventDefault();
       e.stopPropagation();
-      this.hoverLink = null;
+      clearTimeout(this.leaveT);
+      this.markLinks(null);
       this.followLink(this.links[+a.dataset.k]);
     }, true);
     this.cg = Chessground($('#board', this.root), {
@@ -256,7 +262,7 @@ class ReviewView {
 
   // ---------- navigatie ----------
   key(e) {
-    if (e.target.closest('input, textarea, select')) return;
+    if (e.target.closest?.('input, textarea, select')) return;
     const map = { ArrowLeft: 'prev', ArrowRight: 'next', Home: 'first', End: 'last', f: 'flip', F: 'flip' };
     if (map[e.key]) { e.preventDefault(); this.nav(map[e.key]); }
   }
@@ -269,6 +275,11 @@ class ReviewView {
     if (this.play) return; // tijdens een partij tegen de computer: zie de knoppen in het paneel
     if (this.explore) {
       if (what === 'prev') return this.undoExplore();
+      if (what === 'next') {
+        const pos = this.linePos();
+        if (pos !== null) this.exploreTo(pos + 1);
+        return;
+      }
       if (what === 'first' || what === 'last') this.explore = null;
       else return;
     }
@@ -449,12 +460,15 @@ class ReviewView {
   }
 
   // ---------- voorbeeld op het bord (bij bewegen over een zet) ----------
-  setPreview(p) {
+  setPreview(p, linkEl = null) {
+    clearTimeout(this.leaveT);
+    this.markLinks(linkEl);
     this.preview = p;
     this.syncBoard();
     if (p.ev) this.setEvalBar(p.ev);
   }
   clearPreview() {
+    this.markLinks(null);
     if (!this.preview) return;
     this.preview = null;
     this.syncBoard();
@@ -471,7 +485,7 @@ class ReviewView {
     const first = game.moves[0];
     const ctxMove = ctxPly ? this.review.moves[ctxPly - 1] : null;
     const newChain = idx => (idx >= 0 && idx <= this.n
-      ? { chess: new Chess(fenAt(game, idx)), idx, onGame: true, base: null, baseIdx: null, ucis: [], masked: false, maskShown: false }
+      ? { id: ++this.chainSeq, chess: new Chess(fenAt(game, idx)), idx, onGame: true, base: null, baseIdx: null, ucis: [], masked: false, maskShown: false }
       : null);
     let out = '';
     let last = 0;
@@ -526,7 +540,8 @@ class ReviewView {
       } else {
         if (c.onGame) { c.onGame = false; c.base = fenAt(game, c.idx); c.baseIdx = c.idx; }
         c.ucis.push(uci);
-        link = { type: 'var', base: c.base, baseIdx: c.baseIdx, ucis: [...c.ucis], fen: c.chess.fen(), lastMove: [mv.from, mv.to], san: mv.san };
+        // chain: na het hele tekstje staan hier álle zetten van de variant (voor "zet 2 van 5" en stap voor stap volgen)
+        link = { type: 'var', base: c.base, baseIdx: c.baseIdx, ucis: [...c.ucis], chain: c, fen: c.chess.fen(), lastMove: [mv.from, mv.to], san: mv.san };
         if (hide && ctxMove?.bestUci && ctxMove.bestUci !== ctxMove.uci && c.ucis.length === 1 && c.baseIdx === ctxPly - 1 && uci === ctxMove.bestUci) c.masked = true;
       }
       if (c.masked) {
@@ -536,7 +551,7 @@ class ReviewView {
         continue;
       }
       const k = this.links.push(link) - 1;
-      out += `${esc(gap)}<span class="mvlink ${link.type}" data-k="${k}">${esc(full)}</span>`;
+      out += `${esc(gap)}<span class="mvlink ${link.type}" data-k="${k}" data-ch="${c.id}">${esc(full)}</span>`;
       last = end;
     }
     return out + esc(text.slice(last));
@@ -547,7 +562,7 @@ class ReviewView {
     return `<span class="mvlink game" data-k="${k}">${esc(label)}</span>`;
   }
 
-  linkPreview(link) {
+  linkPreview(link, el = null) {
     if (!link || this.play) return;
     if (link.type === 'game') {
       const m = this.review.moves[link.ply - 1];
@@ -555,13 +570,24 @@ class ReviewView {
       this.setPreview({
         fen: fenAt(this.game, link.ply), lastMove: [m.from, m.to], color: CLS[m.cls].color, cls: m.cls, to: m.to,
         ev: this.review.evals[link.ply], label: `In de partij: <b>${esc(this.moveLabel(m))}</b> <span class="sub">(klik om erheen te gaan)</span>`,
-      });
+      }, el);
     } else {
-      this.setPreview({
-        fen: link.fen, lastMove: link.lastMove, color: PREVIEW_BLUE,
-        label: `Voorbeeld: na <b>${esc(link.san)}</b> <span class="sub">(klik om verder te proberen)</span>`,
-      });
+      const total = link.chain?.ucis.length || 1;
+      const label = total > 1
+        ? `Zet ${link.ucis.length} van ${total}: na <b>${esc(link.san)}</b> <span class="sub">(klik om stap voor stap te volgen)</span>`
+        : `Voorbeeld: na <b>${esc(link.san)}</b> <span class="sub">(klik om verder te proberen)</span>`;
+      this.setPreview({ fen: link.fen, lastMove: link.lastMove, color: PREVIEW_BLUE, label }, el);
     }
+  }
+
+  // Laat in de tekst zien waar je bent: de zet onder de muis donker, de zetten ervoor in dezelfde variant licht.
+  markLinks(el) {
+    this.hoverLink = el;
+    for (const x of $$('.mvlink.pv-on, .mvlink.pv-past', this.root)) x.classList.remove('pv-on', 'pv-past');
+    if (!el) return;
+    el.classList.add('pv-on');
+    const k = +el.dataset.k;
+    if (el.dataset.ch) for (const x of $$(`.mvlink[data-ch="${el.dataset.ch}"]`, this.root)) if (+x.dataset.k < k) x.classList.add('pv-past');
   }
 
   followLink(link) {
@@ -571,7 +597,7 @@ class ReviewView {
     if (link.type === 'game') return this.goTo(link.ply);
     this.retry = null;
     this.ply = Math.max(0, Math.min(this.n, link.baseIdx + 1));
-    this.startExplore(link.base, link.ucis);
+    this.startExplore(link.base, link.ucis, link.chain?.ucis);
   }
 
   setShowBest(v) {
@@ -780,7 +806,7 @@ class ReviewView {
         const why = this.explain(fen, l);
         const isPlayed = l.uci === playedUci;
         if (isPlayed) playedShown = true;
-        el.append(this.candRow({ fen, uci: l.uci, san: why.san, cls, ev: lineEval(l), why: why.reasons.slice(0, 2).join(' '), played: isPlayed, mine, playedSan: playedMove?.san }));
+        el.append(this.candRow({ fen, uci: l.uci, pv: l.pv, san: why.san, cls, ev: lineEval(l), why: why.reasons.slice(0, 2).join(' '), played: isPlayed, mine, playedSan: playedMove?.san }));
       }
       if (playedUci && !playedShown && playedMove) {
         const why = this.explain(fen, { uci: playedUci, pv: [] });
@@ -808,14 +834,14 @@ class ReviewView {
     return this.explCache.get(key);
   }
 
-  // o: { fen, uci, san, cls, ev, evStr?, why, played, mine, playedSan? }
+  // o: { fen, uci, pv?, san, cls, ev, evStr?, why, played, mine, playedSan? }
   candRow(o) {
     const evStr = o.evStr || fmtEval(o.ev);
     const tag = o.played ? `<span class="tag">${o.mine ? 'jouw zet' : 'gespeeld'}</span>` : '';
     const row = h(`<button class="cand ${o.played ? 'played' : ''} ${GOODISH.includes(o.cls) ? '' : 'weak'}" title="${escRaw(`${sanWords(o.san)} · ${CLS[o.cls]?.label || ''}`)}">${clsIcon(o.cls, 20)}<span class="san">${esc(o.san)}${tag}</span><span class="ev ${evClass(o.ev)}" title="${escRaw(evalWords(o.ev))}">${esc(evStr)}</span><span class="why">${esc(o.why)}</span></button>`);
     row.addEventListener('mouseenter', () => this.candPreview(o));
     row.addEventListener('mouseleave', () => this.clearPreview());
-    row.addEventListener('click', () => { this.preview = null; this.startExplore(o.fen, o.uci); });
+    row.addEventListener('click', () => { this.preview = null; this.startExplore(o.fen, o.uci, o.pv); });
     return row;
   }
 
@@ -888,7 +914,9 @@ class ReviewView {
   }
 
   // ---------- verkennen ----------
-  startExplore(fen, ucis) {
+  // line: optioneel de hele variant (uci's vanaf fen), bijv. "Beste was …" of de engine-lijn van een goede zet.
+  // Dan kun je er met ◀ ▶ (of de pijltjestoetsen) zet voor zet doorheen stappen.
+  startExplore(fen, ucis, line = null) {
     const list = Array.isArray(ucis) ? ucis : [ucis];
     const chess = new Chess(fen);
     for (const u of list) {
@@ -898,36 +926,116 @@ class ReviewView {
     if (!hist.length) return;
     this.preview = null;
     this.retry = null;
-    this.explore = { baseFen: fen, chess, best: null };
+    this.explore = { baseFen: fen, chess, best: null, line: this.lineInfo(fen, line) };
+    if (this.linePos() === null) this.explore.line = null; // de zetten horen niet bij die variant
     this.liveEval = null;
     this.update();
     playMove(hist[hist.length - 1]);
   }
 
+  lineInfo(fen, ucis) {
+    if (!Array.isArray(ucis) || ucis.length < 2) return null;
+    const c = new Chess(fen);
+    const out = { ucis: [], sans: [] };
+    for (const u of ucis) {
+      let mv;
+      try { mv = c.move(uciMove(u)); } catch { break; }
+      out.ucis.push(mv.from + mv.to + (mv.promotion || ''));
+      out.sans.push(mv.san);
+    }
+    return out.ucis.length >= 2 ? out : null;
+  }
+
+  // Hoeveel zetten van de variant staan er nu op het bord? null = je speelt er zelf naast (of er is geen variant).
+  linePos() {
+    const x = this.explore;
+    if (!x?.line) return null;
+    const hist = x.chess.history({ verbose: true });
+    if (hist.length > x.line.ucis.length) return null;
+    for (let i = 0; i < hist.length; i++) {
+      if (hist[i].from + hist[i].to + (hist[i].promotion || '') !== x.line.ucis[i]) return null;
+    }
+    return hist.length;
+  }
+
+  // Naar zet n van de variant (terug of vooruit).
+  exploreTo(n) {
+    const x = this.explore;
+    if (!x) return;
+    const chess = x.chess;
+    const before = chess.history().length;
+    while (chess.history().length > n) chess.undo();
+    let san = null;
+    let pos = this.linePos();
+    while (pos !== null && pos < n && pos < x.line.ucis.length) {
+      san = chess.move(uciMove(x.line.ucis[pos])).san;
+      pos++;
+    }
+    if (chess.history().length === before && !san) return;
+    x.best = null;
+    this.liveEval = null;
+    this.update();
+    if (san) playMove(san);
+    else playSound('move');
+  }
+
   undoExplore(toLength = null) {
     if (!this.explore) return;
     const chess = this.explore.chess;
-    if (toLength === null) chess.undo();
-    else while (chess.history().length > toLength) chess.undo();
-    if (!chess.history().length) this.explore = null;
-    else this.explore.best = null;
+    // in een variant kun je terug tot de stelling vóór de eerste zet; nog een keer terug = naar de partij
+    if (toLength === null && !chess.history().length) this.explore = null;
+    else {
+      if (toLength === null) chess.undo();
+      else while (chess.history().length > toLength) chess.undo();
+      if (!chess.history().length && !this.explore.line) this.explore = null;
+      else this.explore.best = null;
+    }
     this.liveEval = null;
     this.update();
     playSound('move');
   }
 
   renderExplore(body) {
-    const chess = this.explore.chess;
+    const x = this.explore;
+    const chess = x.chess;
     const fen = chess.fen();
-    const coach = this.coach(`<div class="head">Verkennen<span class="ev white" id="xev">…</span></div><div>Je speelt nu zelf zetten op het bord. De engine kijkt mee. Klik op een zet hieronder om daarheen terug te gaan.</div><div class="explore-line" style="margin-top:6px"></div><div class="words" id="xwords"></div>`);
-    $('.explore-line', coach).append(...this.lineSpans(this.explore.baseFen, chess.history(), i => this.undoExplore(i + 1)));
+    const pos = this.linePos();
+    const total = x.line?.sans.length || 0;
+    const intro = pos !== null
+      ? `Zet <b>${pos} van ${total}</b> van de variant. Stap er rustig doorheen met ◀ ▶ (of de pijltjestoetsen), of klik op een zet. Je mag ook zelf een andere zet proberen.`
+      : 'Je speelt nu zelf zetten op het bord. De engine kijkt mee. Klik op een zet hieronder om daarheen terug te gaan.';
+    const coach = this.coach(`<div class="head">${pos !== null ? 'Variant volgen' : 'Verkennen'}<span class="ev white" id="xev">…</span></div><div>${intro}</div><div class="explore-line" style="margin-top:6px"></div><div class="words" id="xwords"></div>`);
+    const spans = pos !== null
+      ? this.lineSpans(x.baseFen, x.line.sans, i => this.exploreTo(i + 1), pos - 1)
+      : this.lineSpans(x.baseFen, chess.history(), i => this.undoExplore(i + 1));
+    $('.explore-line', coach).append(...spans);
     body.append(coach);
     const acts = h('<div class="coach-actions"></div>');
-    const undo = h(`<button class="btn btn-small">${ICON.prev} Zet terug</button>`);
-    undo.addEventListener('click', () => this.undoExplore());
+    if (pos !== null) {
+      const prev = h(`<button class="btn btn-small" title="Vorige zet (←)">${ICON.prev} Terug</button>`);
+      prev.addEventListener('click', () => this.undoExplore());
+      const next = h(`<button class="btn btn-small" title="Volgende zet van de variant (→)" ${pos >= total ? 'disabled' : ''}>Verder ${ICON.next}</button>`);
+      next.addEventListener('click', () => this.exploreTo(pos + 1));
+      acts.append(prev, next);
+    } else {
+      const undo = h(`<button class="btn btn-small">${ICON.prev} Zet terug</button>`);
+      undo.addEventListener('click', () => this.undoExplore());
+      acts.append(undo);
+      if (x.line) {
+        const toLine = h(`<button class="btn btn-small" title="Terug naar de stelling waar je van de variant afging">Terug naar de variant</button>`);
+        toLine.addEventListener('click', () => {
+          while (chess.history().length && this.linePos() === null) chess.undo();
+          x.best = null;
+          this.liveEval = null;
+          this.update();
+          playSound('move');
+        });
+        acts.append(toLine);
+      }
+    }
     const back = h(`<button class="btn btn-small btn-green" style="font-size:14px;padding:8px 12px">Terug naar de partij</button>`);
     back.addEventListener('click', () => { this.explore = null; this.liveEval = null; this.update(); });
-    acts.append(undo, back);
+    acts.append(back);
     body.append(acts);
     const play = this.playButton(fen);
     if (play) body.append(play);
@@ -959,14 +1067,15 @@ class ReviewView {
         for (const l of res.lines) {
           const { cls } = candidateClass(res.lines[0], l, mover);
           const why = this.explain(fen, l);
-          cands.append(this.candRow({ fen, uci: l.uci, san: why.san, cls, ev: lineEval(l), why: why.reasons.slice(0, 2).join(' '), played: false, mine }));
+          cands.append(this.candRow({ fen, uci: l.uci, pv: l.pv, san: why.san, cls, ev: lineEval(l), why: why.reasons.slice(0, 2).join(' '), played: false, mine }));
         }
       },
     }).catch(e => console.warn(e));
   }
 
-  // zetten met nummers als klikbare blokjes ("12. ♘f3", "12... e5")
-  lineSpans(startFen, sans, onClick) {
+  // zetten met nummers als klikbare blokjes ("12. ♘f3", "12... e5"); cur = de zet die nu op het bord staat,
+  // zetten erna (nog niet gespeeld) worden lichter getoond
+  lineSpans(startFen, sans, onClick, cur = sans.length - 1) {
     const parts = startFen.split(' ');
     let no = parseInt(parts[5], 10) || 1;
     let white = parts[1] === 'w';
@@ -974,7 +1083,7 @@ class ReviewView {
       const t = white ? `${no}. ${s}` : (i === 0 ? `${no}... ${s}` : s);
       if (!white) no++;
       white = !white;
-      const el = h(`<span class="${i === sans.length - 1 ? 'cur' : ''}">${esc(t)}</span>`);
+      const el = h(`<span class="${i === cur ? 'cur' : i > cur ? 'future' : ''}">${esc(t)}</span>`);
       if (onClick) el.addEventListener('click', () => onClick(i));
       return el;
     });
