@@ -3,6 +3,7 @@
 import { Chessground } from '../vendor/chessground.js';
 import { attachArrows } from './arrows.js';
 import { tacticArrows } from '../lib/tactics.js';
+import { gameTakeaways } from '../lib/game-summary.js';
 import { Chess } from '../vendor/chess.js';
 import { parseGame, material, PIECE_NAME, START_FEN } from '../lib/game.js';
 import { reviewGame, CLS, CLS_ORDER, BAD, SPECIAL, fmtEval, winPct, lineEval, fenAt, TAG_LABEL } from '../lib/review.js';
@@ -712,7 +713,7 @@ class ReviewView {
     const worst = mine.filter(m => BAD.includes(m.cls)).sort((a, b) => b.loss - a.loss)[0];
     if (worst) parts.push(`Grootste leermoment: <b>${this.gameLink(worst.ply, this.moveLabel(worst))}</b>. ${this.linkify(worst.text, worst.ply)}`);
     const tags = Object.entries(s.tags).filter(([t]) => t !== 'delivered_mate').sort((a, b) => b[1] - a[1]);
-    if (tags.length) parts.push(`Let vooral op: <b>${esc(TAG_LABEL[tags[0][0]] || tags[0][0])}</b> (${tags[0][1]}×).`);
+    if (tags.length && !this.a.playerColor) parts.push(`Let vooral op: <b>${esc(TAG_LABEL[tags[0][0]] || tags[0][0])}</b> (${tags[0][1]}×).`);
     return parts.join(' ');
   }
 
@@ -722,6 +723,7 @@ class ReviewView {
     const sb = r.summary.b;
     if (this.notice) body.append(h(`<div class="notice">${this.notice}</div>`));
     body.append(this.coach(`<div>${this.summaryText()}</div>`));
+    if (this.a.playerColor) body.append(this.takeaways());
     body.append(this.graph(Math.max(90, Math.min(130, window.innerHeight * 0.11)), body.clientWidth - 28));
     const rows = CLS_ORDER.map(k => {
       const a = sw.counts[k] || 0;
@@ -762,6 +764,28 @@ class ReviewView {
     body.append(this.legend());
     body.append(h(`<div class="muted small" style="margin-top:6px">Wijkt het af van chess.com? ${info('chesscom')}</div>`));
     if (!this.practice) body.append(this.gameTools());
+  }
+
+  // "Kort samengevat": fases, je valkuil (ook vergeleken met eerdere partijen) + tip, je sterkste moment.
+  // Eerst zonder geschiedenis tekenen, daarna bijwerken zodra de eerdere partijen geladen zijn.
+  takeaways() {
+    const box = h('<div class="takeaways"><div class="section-title">Kort samengevat</div><ul></ul></div>');
+    const paint = history => {
+      const items = gameTakeaways(this.review, this.a.playerColor, history);
+      box.classList.toggle('hidden', !items.length);
+      $('ul', box).innerHTML = items.map(it => `<li class="tk-${it.kind}">${it.kind === 'strong'
+        ? `Sterkste moment: ${this.gameLink(it.ply, this.moveLabel(this.review.moves[it.ply - 1]))}.`
+        : esc(it.text)}</li>`).join('');
+    };
+    paint([]);
+    if (!this.historyP) {
+      this.historyP = store.allAnalyses()
+        .then(all => all.filter(a => a.id !== this.a.id && a.playerColor && a.review)
+          .sort((x, y) => (y.endTime || Date.parse(y.date) / 1000 || 0) - (x.endTime || Date.parse(x.date) / 1000 || 0)))
+        .catch(() => []);
+    }
+    this.historyP.then(hist => { if (box.isConnected && hist.length) paint(hist); });
+    return box;
   }
 
   legend() {

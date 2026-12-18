@@ -221,6 +221,11 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(255,
 
 /* coach */
 .coach { display: flex; gap: 10px; align-items: flex-start; }
+/* Kort samengevat (overzicht van een partij) */
+.takeaways { background: var(--panel-2); border-radius: var(--radius); padding: 10px 14px; }
+.takeaways .section-title { margin: 0 0 6px; }
+.takeaways ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.takeaways li.tk-tip { color: var(--green-hover); list-style: none; margin-left: -18px; }
 .coach .face { width: 44px; height: 44px; flex: none; }
 .coach .bubble {
   position: relative; flex: 1; background: #fff; color: #222; border-radius: 8px; padding: 10px 12px; min-height: 44px;
