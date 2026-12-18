@@ -9,6 +9,8 @@ Analyse van je **afgelopen** chess.com-partijen, zoals Game Review, maar gratis 
 - **Training:** basisoefeningen met zo min mogelijk stukken (mat in 1, trapjesmat, mat met dame/toren, pion naar de overkant) en oefeningen uit je eigen partijen (mat zien, gratis stukken, blundercheck, gewonnen stelling afmaken). De app wijst aan wat je het meest helpt.
 - **Openingen** met je eigen resultaten: per zet je score, je openingen per familie en fouten die je vaker maakt.
 - **Voor beginners:** zetten met icoon én letter (♘Nf3), uitleg in gewone woorden als je over een zet beweegt, ⓘ-knopjes en een pagina **Uitleg** (wat betekent +1,5, wat is nauwkeurigheid …).
+- **Zo dicht mogelijk bij chess.com:** dezelfde soorten zetten (ook **Lastig** ⁉), en net als bij chess.com hangt de beoordeling af van je rating: voor beginners zijn Geweldig en Briljant ruimer, en een Blunder telt alleen als je materiaal verliest of mat toestaat.
+- **Bord zoals je gewend bent:** kies je bordkleur (groen, bruin, blauw …) en stukken (o.a. *Modern*, zacht met dikke rand). Paardenpijlen lopen als een L, oranje pijlen laten tactiek zien (vork, aftrekschaak, penning), en Briljante/Geweldige/Lastige zetten krijgen een korte animatie. Met **Overzicht** (of de toets O) ga je terug naar de belangrijke momenten.
 - Eigen houtgeluiden bij zetten.
 
 **Waar draait de engine?** In je eigen browser, op je eigen computer (WebAssembly in Web Workers). GitHub levert alleen de bestanden; er gaat geen partij of zet naar een server. Hoe sneller je computer, hoe sneller de analyse.

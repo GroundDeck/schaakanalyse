@@ -1,5 +1,6 @@
 // Gegevens: instellingen, opgeslagen analyses (IndexedDB + optioneel de lokale server) en chess.com Public API.
 import { toRecord, plyCount } from '../lib/chesscom.js';
+import { refreshedReview, REVIEW_VERSION } from '../lib/analyse-game.js';
 
 export const IS_EXTENSION = typeof chrome !== 'undefined' && !!chrome.runtime?.id;
 // lokaal = de kleine server in de schaakmap (node tools/server.js); online = de website (GitHub Pages)
@@ -8,7 +9,7 @@ export const IS_SERVER = !IS_EXTENSION && location.protocol.startsWith('http') &
 export const IS_WEB = !IS_EXTENSION && !IS_SERVER && location.protocol.startsWith('http');
 
 // ---------- instellingen ----------
-const DEFAULTS = { user: '', depth: 14, showBest: true, intercept: true, sound: true, training: null, autoAnalyse: true, autoSince: null, notation: 'both' };
+const DEFAULTS = { user: '', depth: 14, showBest: true, intercept: true, sound: true, training: null, autoAnalyse: true, autoSince: null, notation: 'both', board: 'green', pieces: 'modern' };
 export function setting(key) {
   const v = localStorage.getItem('sa.' + key);
   return v === null ? DEFAULTS[key] : JSON.parse(v);
@@ -67,8 +68,28 @@ export async function saveAnalysis(a) {
   }
 }
 
+// Samenvattingen die met een oudere classificatie zijn gemaakt één keer opnieuw berekenen (uit de bewaarde
+// engine-lijnen, dus snel) en opslaan, zodat overzichten en inzichten met de nieuwe indeling kloppen.
+async function upgradeReviews(list) {
+  if (!list.some(a => a.positions && a.review?.v !== REVIEW_VERSION)) return list;
+  const ops = await openings().catch(() => null);
+  const out = [];
+  for (const a of list) {
+    let r = null;
+    try { r = refreshedReview(a, ops); } catch (e) { console.warn('Review bijwerken', a.id, e); }
+    if (r) await idb('readwrite', s => s.put(r)).catch(() => {});
+    out.push(r || a);
+  }
+  return out;
+}
+
+// Eén analyse ophalen met een bijgewerkte samenvatting (zie upgradeReviews)
+export async function upgradeAnalysis(a) {
+  return (await upgradeReviews([a]))[0];
+}
+
 export async function allAnalyses() {
-  const local = (await idb('readonly', s => s.getAll()).catch(() => [])) || [];
+  const local = await upgradeReviews((await idb('readonly', s => s.getAll()).catch(() => [])) || []);
   const map = new Map(local.map(a => [a.id, a]));
   if (await server()) {
     try {

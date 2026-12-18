@@ -40,13 +40,20 @@ export const GLOSSARY = {
     title: 'De beoordelingen (Blunder, Goed, …)',
     html: () => `<div class="legend">${CLS_ORDER.map(k => `${clsIcon(k, 20)}<div><b style="color:${CLS[k].color}">${CLS[k].label}</b>: ${CLS_HELP[k]}</div>`).join('')}</div>`,
   },
+  chesscom: {
+    title: 'Waarom wijkt het soms af van chess.com?',
+    text: `We doen het zoveel mogelijk zoals chess.com het uitlegt, maar het is nooit precies hetzelfde:
+      <ul><li><b>Andere rekenkracht.</b> Chess.com rekent op hun servers langer en dieper door. Hier rekent je eigen computer, een paar seconden per stelling. Een "enige goede zet" (Geweldig) of een offer (Briljant) hangt af van hoe goed de tweede keus is, en juist dat verschilt dan soms net.</li>
+      <li><b>Geheime formule.</b> Chess.com vertelt wat de soorten betekenen, maar niet de precieze getallen. Bijvoorbeeld dat Geweldig en Briljant voor beginners ruimer zijn; hoeveel precies is niet bekend. Wij doen dat ook (op basis van je rating), met eigen getallen.</li>
+      <li>Wil je dichterbij komen: zet de <b>analysediepte</b> op 16 of 18 en klik bij een partij op <b>Opnieuw analyseren</b>.</li></ul>`,
+  },
   bar: {
     title: 'De balk naast het bord',
     text: 'Dezelfde evaluatie als een balk: hoe meer wit, hoe beter wit staat. In het midden = gelijk. Het getal staat aan de kant van wie voor staat.',
   },
   depth: {
     title: 'Analysediepte',
-    text: 'Hoeveel zetten de computer vooruit rekent. Hoger = preciezer, maar trager. 14 is voor onze partijen ruim genoeg: fouten van mensen ziet de computer dan allemaal.',
+    text: 'Hoeveel zetten de computer vooruit rekent. Hoger = preciezer, maar trager. 14 is voor onze partijen ruim genoeg: fouten van mensen ziet de computer dan allemaal. Wil je dat Geweldig en Briljant beter overeenkomen met chess.com, kies dan 16 of 18.',
   },
   auto: {
     title: 'Automatisch analyseren',

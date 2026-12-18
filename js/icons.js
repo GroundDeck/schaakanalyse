@@ -2,7 +2,7 @@
 import { CLS } from '../lib/review.js';
 
 const GLYPH = {
-  brilliant: '!!', great: '!', inaccuracy: '?!', mistake: '?', blunder: '??',
+  brilliant: '!!', great: '!', tricky: '!?', inaccuracy: '?!', mistake: '?', blunder: '??',
 };
 
 export function clsIcon(cls, size = 20) {
@@ -30,7 +30,8 @@ export function clsIcon(cls, size = 20) {
 
 export const CLS_HELP = {
   brilliant: 'Een sterk offer: je geeft materiaal weg en dat blijkt de beste keuze.',
-  great: 'De enige goede zet. Alle andere zetten waren duidelijk slechter.',
+  great: 'De enige goede zet: alle andere zetten waren duidelijk slechter (bv. van gewonnen naar gelijk).',
+  tricky: 'Niet de allerbeste zet, maar wel een lastige: een offer of dreiging (vork, mat) waar je tegenstander precies het goede antwoord op moet vinden.',
   best: 'Precies de zet die de engine ook zou spelen.',
   excellent: 'Bijna net zo goed als de beste zet.',
   good: 'Een prima zet, maar er was iets sterkers.',
@@ -39,7 +40,7 @@ export const CLS_HELP = {
   inaccuracy: 'Niet ernstig, maar je laat een beetje voordeel liggen.',
   mistake: 'Een fout: je stelling wordt duidelijk slechter.',
   miss: 'Je tegenstander gaf je een kans (bv. een gratis stuk) en die heb je niet gepakt.',
-  blunder: 'Een grote fout: je verliest veel materiaal, of zelfs de partij.',
+  blunder: 'Een grote fout waardoor je materiaal verliest of mat toestaat.',
 };
 
 export const ICON = {
@@ -48,6 +49,7 @@ export const ICON = {
   next: '<svg viewBox="0 0 24 24"><path d="M7 5v14l11-7z"/></svg>',
   last: '<svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>',
   flip: '<svg viewBox="0 0 24 24"><path d="M7 3l-4 4h3v10h2V7h3zM17 21l4-4h-3V7h-2v10h-3z"/></svg>',
+  overview: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M4 5h16v2H4zm0 6h16v2H4zm0 6h10v2H4z"/></svg>',
   back: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   coach: '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="31" fill="#81b64c"/><path fill="#fff" d="M32 12a8 8 0 0 1 5 14.2c2.6 1.6 4.4 4.3 4.6 7.8H22.4c.2-3.5 2-6.2 4.6-7.8A8 8 0 0 1 32 12zM24 37h16l3 11H21zM17 50h30v4H17z"/></svg>',
   star: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2l3 6.5 7 .8-5.2 4.8 1.4 7L12 17.6 5.8 21l1.4-7L2 9.3l7-.8z"/></svg>',

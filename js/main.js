@@ -8,6 +8,9 @@ import { CLS, TAG_LABEL } from '../lib/review.js';
 import { clsIcon } from './icons.js';
 import * as aa from './auto-analyse.js';
 import { info, initInfo, GLOSSARY, glossaryHtml } from './glossary.js';
+import { applyTheme, boardOptions, pieceOptions } from './theme.js';
+
+applyTheme();
 
 const app = $('#app');
 $('#mode-label').textContent = store.IS_EXTENSION ? 'extensie' : store.IS_SERVER ? 'lokaal' : store.IS_WEB ? 'online' : '';
@@ -69,7 +72,7 @@ async function route() {
 
 // ---------- uitleg (woordenlijst voor beginners) ----------
 function renderUitleg() {
-  const order = ['eval', 'points', 'accuracy', 'notation', 'classes', 'bar', 'depth', 'auto'];
+  const order = ['eval', 'points', 'accuracy', 'notation', 'classes', 'chesscom', 'bar', 'depth', 'auto'];
   app.innerHTML = `<div class="home uitleg"><h1>Uitleg</h1>
     <div class="muted">Wat betekenen de getallen, woorden en letters in deze app? Kort en in gewone taal. Overal in de app zie je ook kleine ${info('eval')}-knopjes met dezelfde uitleg.</div>
     ${order.map(k => `<div class="card" id="u-${k}">${glossaryHtml(k)}</div>`).join('')}
@@ -91,11 +94,17 @@ async function renderHome() {
       ${store.IS_EXTENSION ? `<label class="check"><input type="checkbox" id="intercept" ${store.setting('intercept') ? 'checked' : ''}> Game Review-knop op chess.com opent deze analyse</label>` : ''}
       <label class="check"><input type="checkbox" id="auto" ${store.setting('autoAnalyse') ? 'checked' : ''}> Nieuwe partijen automatisch analyseren ${info('auto')}</label>
       <label class="check"><input type="checkbox" id="sound" ${store.setting('sound') ? 'checked' : ''}> Geluid</label>
+      <label><span>Bord</span><select id="board-theme">${boardOptions(store.setting('board'))}</select></label>
+      <label><span>Stukken</span><select id="piece-set">${pieceOptions(store.setting('pieces'))}</select></label>
       <button class="btn" id="save">Opslaan</button>
     </div>
     ${store.IS_WEB ? `<div class="notice" style="margin-top:12px">Wil je dat de <b>Game Review</b>-knop op chess.com deze analyse opent? Installeer dan de kleine hulpextensie: <a href="${REPO}#installeren" target="_blank" rel="noopener">uitleg</a>.</div>` : ''}
     <div class="card"><div id="pend"></div><div id="games"><div class="muted">Partijen laden…</div></div></div>
   </div>`;
+  // bord en stukken: meteen toepassen (je ziet het direct) en bewaren
+  for (const [sel, key] of [['#board-theme', 'board'], ['#piece-set', 'pieces']]) {
+    $(sel).addEventListener('change', e => { store.setSetting(key, e.target.value); applyTheme(); });
+  }
   $('#save').addEventListener('click', () => {
     const u = $('#user').value.trim();
     if (u) store.setSetting('user', u);
@@ -318,7 +327,7 @@ async function renderInsights() {
       ${tagRows.map(([t, c]) => `<div class="bar"><span>${esc(TAG_LABEL[t] || t)}</span><div class="track"><div style="width:${(100 * c / maxTag).toFixed(0)}%"></div></div><b>${c}</b></div>`).join('')}
     </div></div>
     <div class="card"><div class="section-title">Alle zetten (jij)</div><div class="bars" style="margin-top:10px">
-      ${['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'miss', 'blunder'].map(k => `<div class="bar"><span style="display:flex;gap:8px;align-items:center">${clsIcon(k, 18)} ${CLS[k].label}</span><div class="track"><div style="background:${CLS[k].color};width:${(100 * sum(k) / Math.max(1, ...['best', 'good', 'excellent', 'blunder'].map(sum))).toFixed(0)}%"></div></div><b>${sum(k)}</b></div>`).join('')}
+      ${['brilliant', 'great', 'tricky', 'book', 'best', 'excellent', 'good', 'inaccuracy', 'mistake', 'miss', 'blunder'].map(k => `<div class="bar"><span style="display:flex;gap:8px;align-items:center">${clsIcon(k, 18)} ${CLS[k].label}</span><div class="track"><div style="background:${CLS[k].color};width:${(100 * sum(k) / Math.max(1, ...['best', 'good', 'excellent', 'blunder'].map(sum))).toFixed(0)}%"></div></div><b>${sum(k)}</b></div>`).join('')}
     </div></div>`;
 }
 
