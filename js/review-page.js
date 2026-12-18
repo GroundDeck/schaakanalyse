@@ -1,11 +1,13 @@
 // De reviewpagina: bord + evaluatiebalk + coach + grafiek + goede zetten + verkennen + "probeer opnieuw"
 // + spelen tegen de computer vanaf elke stelling.
 import { Chessground } from '../vendor/chessground.js';
+import { attachArrows } from './arrows.js';
+import { tacticArrows } from '../lib/tactics.js';
 import { Chess } from '../vendor/chess.js';
 import { parseGame, material, PIECE_NAME, START_FEN } from '../lib/game.js';
-import { reviewGame, CLS, CLS_ORDER, BAD, fmtEval, winPct, lineEval, fenAt, TAG_LABEL } from '../lib/review.js';
+import { reviewGame, CLS, CLS_ORDER, BAD, SPECIAL, fmtEval, winPct, lineEval, fenAt, TAG_LABEL } from '../lib/review.js';
 import { explainCandidate, candidateClass } from '../lib/explain-move.js';
-import { analyseGameRecord, withPerspective, recordOf, recordWithPerspective } from '../lib/analyse-game.js';
+import { analyseGameRecord, withPerspective, recordOf, recordWithPerspective, reviewOptions } from '../lib/analyse-game.js';
 import { colorOf } from '../lib/chesscom.js';
 import * as aa from './auto-analyse.js';
 import { info } from './glossary.js';
@@ -18,6 +20,7 @@ import { playSound, playMove, soundEnabled } from './sound.js';
 
 const esc = s => escRaw(figText(s));
 const PREVIEW_BLUE = '#5c8bb0';
+const CELEBRATE_MS = 1900; // duur van de animatie bij Briljant/Geweldig/Lastig (gelijk aan css/app.css)
 const PER_POSITION_MS = 2500; // tijdslimiet per stelling bij een volledige partij-analyse
 const PRACTICE_EVENT = 'Oefenpartij tegen de computer';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -30,12 +33,12 @@ const SAN_RE = /(?<![\w.])(?:(\d+)(\.\.\.|\.)\s?)?(O-O-O|O-O|[KQRBN][a-h]?[1-8]?
 const PAWN_INTRO = /(was|met|speel|speelt|spelen|zoals|bijvoorbeeld|dan|eerst|of|:)\s*$/i;
 
 const VERB = {
-  brilliant: 'is briljant', great: 'is geweldig', best: 'is de beste zet', excellent: 'is uitstekend', good: 'is goed',
+  brilliant: 'is briljant', great: 'is geweldig', tricky: 'is lastig voor de tegenstander', best: 'is de beste zet', excellent: 'is uitstekend', good: 'is goed',
   book: 'is een boekzet', forced: 'is gedwongen', inaccuracy: 'is onnauwkeurig', mistake: 'is een fout',
   miss: 'is een gemiste kans', blunder: 'is een blunder',
 };
 const PHASE_NL = { opening: 'Opening', middlegame: 'Middenspel', endgame: 'Eindspel' };
-const GOODISH = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'forced'];
+const GOODISH = ['brilliant', 'great', 'tricky', 'best', 'excellent', 'good', 'book', 'forced'];
 
 let activeView = null;
 const sessionAnalyses = new Map(); // oefenpartijen: alleen voor deze sessie, niet in je statistieken
@@ -64,6 +67,7 @@ export async function renderReview(root, id, params, opts = {}) {
       notice = `${old ? `Deze partij stond opgeslagen alsof je ${escRaw(otherName(analysis, want))} was.` : 'Deze partij stond opgeslagen zonder jouw kant.'} Nu bekijk je hem vanuit jouw kant (${want === 'w' ? 'wit' : 'zwart'}).`;
     }
   }
+  if (analysis && !sessionAnalyses.has(id)) analysis = await store.upgradeAnalysis(analysis);
   if (!analysis) {
     let rec = opts.record || null;
     try {
@@ -128,7 +132,7 @@ class ReviewView {
     this.notice = extra.notice || null;
     this.practice = !!extra.practice;
     this.game = parseGame(analysis.pgn);
-    this.review = reviewGame(this.game, analysis.positions, { openings, playerColor: analysis.playerColor || null, names: { w: analysis.white?.name, b: analysis.black?.name } });
+    this.review = reviewGame(this.game, analysis.positions, reviewOptions(analysis, this.game, { openings }));
     this.n = this.game.moves.length;
     this.ply = 0;
     this.mode = 'summary';
@@ -192,7 +196,7 @@ class ReviewView {
           <div class="player-bar" id="pb-bottom"></div>
         </div>
         <aside class="panel">
-          <div class="panel-head">${ICON.star} Partij-analyse<button class="head-btn" id="snd" title="Geluid aan/uit">${soundEnabled() ? ICON.sound : ICON.mute}</button></div>
+          <div class="panel-head"><button class="head-btn left back-btn hidden" id="to-summary" title="Terug naar het overzicht met de belangrijke momenten (O)">${ICON.back}<span>Overzicht</span></button>${ICON.star} Partij-analyse<button class="head-btn" id="snd" title="Geluid aan/uit">${soundEnabled() ? ICON.sound : ICON.mute}</button></div>
           <div class="panel-body" id="pbody"></div>
           <div class="panel-dock hidden" id="pdock"></div>
           <div class="panel-nav">
@@ -205,6 +209,7 @@ class ReviewView {
         </aside>
       </div>`;
     $$('.panel-nav [data-nav]', this.root).forEach(b => b.addEventListener('click', () => this.nav(b.dataset.nav)));
+    $('#to-summary', this.root).addEventListener('click', () => this.nav('summary'));
     $('#snd', this.root).addEventListener('click', e => {
       const on = !soundEnabled();
       store.setSetting('sound', on);
@@ -255,15 +260,17 @@ class ReviewView {
           best: { key: 'bst', color: '#96bc4b', opacity: 0.9, lineWidth: 12 },
           alt: { key: 'alt', color: PREVIEW_BLUE, opacity: 0.9, lineWidth: 12 },
           bad: { key: 'bad', color: '#fa412d', opacity: 0.7, lineWidth: 10 },
+          tactic: { key: 'tac', color: '#ffaa00', opacity: 0.8, lineWidth: 12 },
         },
       },
     });
+    attachArrows(this.cg);
   }
 
   // ---------- navigatie ----------
   key(e) {
     if (e.target.closest?.('input, textarea, select')) return;
-    const map = { ArrowLeft: 'prev', ArrowRight: 'next', Home: 'first', End: 'last', f: 'flip', F: 'flip' };
+    const map = { ArrowLeft: 'prev', ArrowRight: 'next', Home: 'first', End: 'last', f: 'flip', F: 'flip', o: 'summary', O: 'summary' };
     if (map[e.key]) { e.preventDefault(); this.nav(map[e.key]); }
   }
   nav(what) {
@@ -273,6 +280,14 @@ class ReviewView {
       return this.update(false);
     }
     if (this.play) return; // tijdens een partij tegen de computer: zie de knoppen in het paneel
+    if (what === 'summary') {
+      // terug naar het eerste overzicht (belangrijke momenten); "Verder met review" gaat weer naar deze zet
+      this.explore = null;
+      this.retry = null;
+      this.preview = null;
+      this.mode = 'summary';
+      return this.update();
+    }
     if (this.explore) {
       if (what === 'prev') return this.undoExplore();
       if (what === 'next') {
@@ -296,6 +311,9 @@ class ReviewView {
     this.preview = null;
     this.ply = Math.max(0, Math.min(this.n, p));
     if (this.mode === 'summary') this.mode = 'review';
+    // bijzondere zet (Briljant/Geweldig/Lastig) bereikt: korte animatie op het bord, zoals bij chess.com
+    const cm = this.curMove();
+    this.celebrate = this.ply !== old && cm && SPECIAL.includes(cm.cls) ? { ply: this.ply, t0: performance.now() } : null;
     this.update();
     // geluid: vooruit = het geluid van die zet (slaan, schaak …), terug = gewone tik
     if (this.ply !== old || wasExploring) {
@@ -325,6 +343,7 @@ class ReviewView {
     const shapes = [];
     if (this.preview) {
       lastMove = this.preview.lastMove;
+      if (this.preview.ply) shapes.push(...this.tactics(this.preview.ply));
       lm = this.preview.color || PREVIEW_BLUE;
       movable = undefined;
     } else if (this.play) {
@@ -350,6 +369,8 @@ class ReviewView {
         lm = CLS[m.cls].color;
         // de groene pijl volgt alleen de knop "Toon/Verberg beste zet"
         if (this.mode === 'review' && this.showBest && m.bestUci && m.bestUci !== m.uci) shapes.push(arrow(m.bestUci, 'best'));
+        // oranje pijlen als de zet een tactiek maakt (vork, aftrekschaak, penning …)
+        shapes.push(...this.tactics(this.ply));
       }
     }
     const holder = $('#bholder', this.root);
@@ -367,6 +388,18 @@ class ReviewView {
     this.drawOverlay();
   }
 
+  // Tactiekpijlen voor zet `ply` van de partij (onthouden per zet)
+  tactics(ply) {
+    this.tacticCache ||= new Map();
+    if (!this.tacticCache.has(ply)) {
+      const mv = this.game.moves[ply - 1];
+      let list = [];
+      try { list = mv ? tacticArrows(mv.fenBefore, mv.uci) : []; } catch (e) { console.warn('tactiekpijlen', e); }
+      this.tacticCache.set(ply, list.map(a => ({ ...a, brush: 'tactic' })));
+    }
+    return this.tacticCache.get(ply);
+  }
+
   drawOverlay() {
     const ov = $('#overlay', this.root);
     ov.innerHTML = '';
@@ -377,15 +410,36 @@ class ReviewView {
     }
     if (this.explore || this.retry || this.play) return;
     const m = this.curMove();
-    if (m) ov.append(this.badge(m.cls, m.to));
+    if (!m) return;
+    const cel = this.celebrate;
+    const elapsed = cel && cel.ply === this.ply ? performance.now() - cel.t0 : Infinity;
+    if (elapsed < CELEBRATE_MS) {
+      // Het bord wordt soms opnieuw getekend tijdens de animatie (bijv. bij bewegen over het paneel):
+      // met een negatieve vertraging loopt de animatie dan gewoon door in plaats van opnieuw te beginnen.
+      const { col, row } = this.sqPos(m.to);
+      const delay = `${-Math.round(elapsed)}ms`;
+      const glyph = { brilliant: '!!', great: '!', tricky: '!?' }[m.cls] || '';
+      const sqEl = h(`<div class="cel-square"><span>${glyph}</span></div>`);
+      Object.assign(sqEl.style, { left: `${col * 12.5}%`, top: `${row * 12.5}%`, '--cel': CLS[m.cls].color, animationDelay: delay });
+      sqEl.firstChild.style.animationDelay = delay;
+      const label = h(`<div class="cel-label ${col >= 6 ? 'left' : ''}">${CLS[m.cls].label}!</div>`);
+      Object.assign(label.style, { left: `${(col >= 6 ? col : col + 1) * 12.5}%`, top: `${row * 12.5}%`, color: CLS[m.cls].color, animationDelay: delay });
+      ov.append(sqEl, label);
+    }
+    const b = this.badge(m.cls, m.to);
+    if (elapsed < CELEBRATE_MS) { b.classList.add('pop'); b.style.animationDelay = `${-Math.round(elapsed)}ms`; }
+    ov.append(b);
   }
 
-  badge(cls, sq) {
+  sqPos(sq) {
     const f = sq.charCodeAt(0) - 97;
     const r = parseInt(sq[1], 10);
     const white = this.orientation === 'white';
-    const col = white ? f : 7 - f;
-    const row = white ? 8 - r : r - 1;
+    return { col: white ? f : 7 - f, row: white ? 8 - r : r - 1 };
+  }
+
+  badge(cls, sq) {
+    const { col, row } = this.sqPos(sq);
     const b = h(`<div class="badge">${clsIcon(cls, 40)}</div>`);
     b.style.left = `${(col + 1) * 12.5}%`;
     b.style.top = `${row * 12.5}%`;
@@ -568,7 +622,7 @@ class ReviewView {
       const m = this.review.moves[link.ply - 1];
       if (!m) return;
       this.setPreview({
-        fen: fenAt(this.game, link.ply), lastMove: [m.from, m.to], color: CLS[m.cls].color, cls: m.cls, to: m.to,
+        fen: fenAt(this.game, link.ply), lastMove: [m.from, m.to], color: CLS[m.cls].color, cls: m.cls, to: m.to, ply: link.ply,
         ev: this.review.evals[link.ply], label: `In de partij: <b>${esc(this.moveLabel(m))}</b> <span class="sub">(klik om erheen te gaan)</span>`,
       }, el);
     } else {
@@ -617,6 +671,7 @@ class ReviewView {
     else if (this.explore) this.renderExplore(body);
     else if (this.mode === 'summary') this.renderSummary(body);
     else this.renderReviewMode(body);
+    $('#to-summary', this.root).classList.toggle('hidden', this.mode === 'summary' || !!this.play);
     body.scrollTop = 0;
     this.renderDock();
   }
@@ -653,6 +708,7 @@ class ReviewView {
     if (s.accuracy !== null) parts.push(`Je nauwkeurigheid was <b>${s.accuracy}%</b> ${info('accuracy')}.`);
     const great = (s.counts.brilliant || 0) + (s.counts.great || 0);
     if (great) parts.push(`Je speelde ${great} geweldige zet${great > 1 ? 'ten' : ''}!`);
+    if (s.counts.tricky) parts.push(`${s.counts.tricky === 1 ? 'Eén zet was' : `${s.counts.tricky} zetten waren`} lastig voor je tegenstander.`);
     const worst = mine.filter(m => BAD.includes(m.cls)).sort((a, b) => b.loss - a.loss)[0];
     if (worst) parts.push(`Grootste leermoment: <b>${this.gameLink(worst.ply, this.moveLabel(worst))}</b>. ${this.linkify(worst.text, worst.ply)}`);
     const tags = Object.entries(s.tags).filter(([t]) => t !== 'delivered_mate').sort((a, b) => b[1] - a[1]);
@@ -686,12 +742,13 @@ class ReviewView {
       ${phaseRow('opening')}${phaseRow('middlegame')}${phaseRow('endgame')}
     </table>`));
     if (r.opening) body.append(h(`<div class="muted">Opening: <b style="color:#fff">${esc(r.opening.name)}</b> (${esc(r.opening.eco)})</div>`));
-    const start = h(`<button class="btn btn-green">${ICON.star} Start review</button>`);
-    start.addEventListener('click', () => { this.mode = 'review'; this.goTo(1); });
+    const resume = this.ply > 0;
+    const start = h(`<button class="btn btn-green">${ICON.star} ${resume ? `Verder met review (zet ${this.review.moves[this.ply - 1].moveNo})` : 'Start review'}</button>`);
+    start.addEventListener('click', () => { this.mode = 'review'; this.goTo(resume ? this.ply : 1); });
     body.append(start);
     // belangrijke momenten
     const pc = this.a.playerColor;
-    const key = r.moves.filter(m => (!pc || m.color === pc) && ['blunder', 'mistake', 'miss', 'brilliant', 'great'].includes(m.cls));
+    const key = r.moves.filter(m => (!pc || m.color === pc) && ['blunder', 'mistake', 'miss', ...SPECIAL].includes(m.cls));
     if (key.length) {
       body.append(h(`<div class="section-title">Belangrijke momenten <span class="hint">${pc ? 'van jou' : ''} – klik om erheen te gaan</span></div>`));
       const list = h('<div class="moments"></div>');
@@ -703,6 +760,7 @@ class ReviewView {
       body.append(list);
     }
     body.append(this.legend());
+    body.append(h(`<div class="muted small" style="margin-top:6px">Wijkt het af van chess.com? ${info('chesscom')}</div>`));
     if (!this.practice) body.append(this.gameTools());
   }
 
@@ -865,7 +923,7 @@ class ReviewView {
     const x = i => (i / n) * W;
     const y = wp => H - (wp / 100) * H;
     const pts = wps.map((wp, i) => `${x(i).toFixed(1)},${y(wp).toFixed(1)}`).join(' ');
-    const dots = this.review.moves.map((m, i) => (['blunder', 'mistake', 'miss', 'brilliant', 'great'].includes(m.cls)
+    const dots = this.review.moves.map((m, i) => (['blunder', 'mistake', 'miss', ...SPECIAL].includes(m.cls)
       ? `<circle cx="${x(i + 1).toFixed(1)}" cy="${y(wps[i + 1]).toFixed(1)}" r="3.6" fill="${CLS[m.cls].color}" stroke="#262522" stroke-width="1"/>` : '')).join('');
     const cur = this.explore || this.retry ? '' : `<line x1="${x(this.ply)}" x2="${x(this.ply)}" y1="0" y2="${H}" stroke="#81b64c" stroke-width="2"/>`;
     const svg = h(`<svg class="graph" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" height="${H}">
@@ -884,7 +942,7 @@ class ReviewView {
   moveList() {
     const el = h('<div class="movelist"></div>');
     const ms = this.review.moves;
-    const show = ['brilliant', 'great', 'inaccuracy', 'mistake', 'miss', 'blunder', 'book'];
+    const show = ['brilliant', 'great', 'tricky', 'inaccuracy', 'mistake', 'miss', 'blunder', 'book'];
     if (ms[0]?.color === 'b') { el.append(h(`<div class="no">${ms[0].moveNo}.</div>`), h('<div class="mv"></div>')); }
     for (const m of ms) {
       if (m.color === 'w') el.append(h(`<div class="no">${m.moveNo}.</div>`));

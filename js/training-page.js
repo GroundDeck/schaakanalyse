@@ -1,6 +1,7 @@
 // Trainingspagina: overzicht met "dit kun je het beste oefenen" + oefensessies op het bord.
 // Oefenstof: basiseindspelen (K+D/K+T tegen K) en stellingen uit je eigen geanalyseerde partijen.
 import { Chessground } from '../vendor/chessground.js';
+import { attachArrows } from './arrows.js';
 import { Chess } from '../vendor/chess.js';
 import * as store from './store.js';
 import { $, $$, h, esc as escRaw, figText } from './util.js';
@@ -262,6 +263,7 @@ class Session {
         },
       },
     });
+    attachArrows(this.cg);
   }
 
   flip() {

@@ -120,6 +120,31 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
   filter: drop-shadow(0 2px 2px rgba(0,0,0,.45));
 }
 .board-holder .overlay .badge svg { width: 100%; height: 100%; }
+/* animatie bij een bijzondere zet (Briljant / Geweldig / Lastig): het veld kleurt in met een groot teken,
+   er verschijnt een label, en daarna blijft alleen het gewone icoontje over. Totaal 1,9 s (CELEBRATE_MS). */
+.board-holder .overlay .cel-square {
+  position: absolute; width: 12.5%; height: 12.5%; display: grid; place-items: center;
+  background: var(--cel); opacity: 0; animation: cel-square 1.9s ease-out forwards;
+}
+.board-holder .overlay .cel-square span {
+  color: #fff; font-family: "Arial Black", Arial, sans-serif; font-weight: 900; font-size: calc(var(--board, 480px) * .07);
+  letter-spacing: -2px; text-shadow: 0 2px 4px rgba(0,0,0,.35); animation: cel-glyph 1.9s ease-out forwards;
+}
+.board-holder .overlay .cel-label {
+  position: absolute; transform: translate(-8%, -55%); white-space: nowrap; background: #fff; padding: .25em .7em;
+  border-radius: 999px; font-weight: 800; font-size: calc(var(--board, 480px) * .038); box-shadow: 0 2px 8px rgba(0,0,0,.35);
+  opacity: 0; animation: cel-label 1.9s ease-out forwards;
+}
+.board-holder .overlay .cel-label.left { transform: translate(-108%, -55%); }
+.board-holder .overlay .badge.pop { animation: cel-badge 1.9s ease-out both; }
+@keyframes cel-square { 0% { opacity: 0; } 10% { opacity: .85; } 60% { opacity: .85; } 100% { opacity: 0; } }
+@keyframes cel-glyph { 0% { transform: scale(.3); opacity: 0; } 15% { transform: scale(1.15); opacity: 1; } 25% { transform: scale(1); } 60% { opacity: 1; } 75%, 100% { transform: scale(.4); opacity: 0; } }
+@keyframes cel-label { 0% { opacity: 0; scale: .6; } 12% { opacity: 1; scale: 1.05; } 20% { scale: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes cel-badge { 0%, 55% { scale: 0; } 70% { scale: 1.25; } 80%, 100% { scale: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .board-holder .overlay .cel-square, .board-holder .overlay .cel-label { display: none; }
+  .board-holder .overlay .badge.pop { animation: none; }
+}
 /* voorbeeld-bord (bij bewegen over een zet): blauwe rand + label bovenin */
 .board-holder.previewing::after {
   content: ""; position: absolute; inset: 0; border-radius: 3px; pointer-events: none; z-index: 4;
@@ -135,11 +160,15 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .board-holder .overlay .pv-label .sub { color: var(--text-2); font-weight: 500; font-size: 12.5px; }
 .evalbar.off { opacity: .35; }
 
+/* pijlen (js/arrows.js): boven de stukken, onder een gesleept stuk */
+.cg-wrap svg.arrow-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; overflow: visible; }
+
 /* bordkleuren + coördinaten */
 cg-board {
+  /* dambordpatroon uit de themakleuren (instellingen: Bord); a8 linksboven is een licht veld */
   background-color: var(--dark-sq);
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'><rect width='8' height='8' fill='%23739552'/><g fill='%23ebecd0'><rect x='0' y='0' width='1' height='1'/><rect x='2' y='0' width='1' height='1'/><rect x='4' y='0' width='1' height='1'/><rect x='6' y='0' width='1' height='1'/><rect x='1' y='1' width='1' height='1'/><rect x='3' y='1' width='1' height='1'/><rect x='5' y='1' width='1' height='1'/><rect x='7' y='1' width='1' height='1'/><rect x='0' y='2' width='1' height='1'/><rect x='2' y='2' width='1' height='1'/><rect x='4' y='2' width='1' height='1'/><rect x='6' y='2' width='1' height='1'/><rect x='1' y='3' width='1' height='1'/><rect x='3' y='3' width='1' height='1'/><rect x='5' y='3' width='1' height='1'/><rect x='7' y='3' width='1' height='1'/><rect x='0' y='4' width='1' height='1'/><rect x='2' y='4' width='1' height='1'/><rect x='4' y='4' width='1' height='1'/><rect x='6' y='4' width='1' height='1'/><rect x='1' y='5' width='1' height='1'/><rect x='3' y='5' width='1' height='1'/><rect x='5' y='5' width='1' height='1'/><rect x='7' y='5' width='1' height='1'/><rect x='0' y='6' width='1' height='1'/><rect x='2' y='6' width='1' height='1'/><rect x='4' y='6' width='1' height='1'/><rect x='6' y='6' width='1' height='1'/><rect x='1' y='7' width='1' height='1'/><rect x='3' y='7' width='1' height='1'/><rect x='5' y='7' width='1' height='1'/><rect x='7' y='7' width='1' height='1'/></g></svg>");
-  background-size: cover;
+  background-image: repeating-conic-gradient(var(--dark-sq) 0 25%, var(--light-sq) 0 50%);
+  background-size: 25% 25%;
   border-radius: 3px;
 }
 cg-board square.last-move { background-color: var(--lm, rgba(255, 255, 51, 0.45)); }
@@ -385,6 +414,8 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
 .new-games .progress { margin-top: 8px; }
 .training-session .board-col { --board: min(var(--board-max), calc(100vw - var(--panel-w) - 64px)); }
 .panel-head .head-btn.left { right: auto; left: 10px; }
+.panel-head .back-btn { display: flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 700; padding: 5px 9px 5px 5px; background: #ffffff0d; color: var(--text-2); }
+.panel-head .back-btn svg { width: 16px; height: 16px; }
 .head-fig { font-size: 22px; line-height: 1; color: var(--green); }
 .coach .bubble .head-fig { color: #3d7a12; }
 .tips ol { margin: 6px 0 0; padding-left: 20px; color: var(--text-2); display: flex; flex-direction: column; gap: 6px; }

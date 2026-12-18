@@ -1,6 +1,7 @@
 // Openingen-pagina: een openingsboom met jouw eigen resultaten (zoals een "opening explorer"),
 // je openingen per familie en zetten in de opening die je vaker fout speelt.
 import { Chessground } from '../vendor/chessground.js';
+import { attachArrows } from './arrows.js';
 import { Chess } from '../vendor/chess.js';
 import * as store from './store.js';
 import { $, $$, h, esc as escRaw, figText } from './util.js';
@@ -131,6 +132,7 @@ class OpeningsView {
         },
       },
     });
+    attachArrows(this.cg);
   }
 
   // De stelling na de zetten in `path` (SAN). Ongeldige zetten worden afgekapt.
