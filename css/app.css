@@ -370,6 +370,17 @@ details.help summary { cursor: pointer; color: var(--text-3); font-weight: 600; 
   background: var(--panel-2); color: #fff; border: 1px solid var(--line); border-radius: 5px; padding: 8px 10px; font: inherit;
 }
 textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; font-size: 12.5px; }
+/* zoeken en filters boven de partijenlijst */
+.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; }
+.filters input, .filters select { background: var(--panel-2); color: #fff; border: 1px solid var(--line); border-radius: 5px; padding: 7px 9px; font: inherit; font-size: 13px; }
+.filters input { flex: 1 1 220px; min-width: 0; }
+.filters select { flex: 0 1 auto; color: var(--text-2); }
+.filters select.on { border-color: var(--green); color: #fff; }
+.filter-info { margin-bottom: 4px; }
+.filter-info:empty { display: none; }
+.linkbtn { color: var(--green-hover); font-weight: 700; padding: 0 0 0 6px; }
+.linkbtn:hover { text-decoration: underline; }
+@media (max-width: 640px) { .filters input { flex-basis: 100%; } .filters select { flex: 1 1 calc(50% - 4px); } }
 .games { width: 100%; border-collapse: collapse; }
 .games th { text-align: left; color: var(--text-3); font-weight: 600; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 .games td { padding: 8px; border-bottom: 1px solid #ffffff0a; }
