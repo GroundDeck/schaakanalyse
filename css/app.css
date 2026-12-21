@@ -356,6 +356,12 @@ details.help summary { cursor: pointer; color: var(--text-3); font-weight: 600; 
 /* ---------- startpagina ---------- */
 .home { max-width: 1000px; margin: 0 auto; padding: 20px 16px 60px; }
 .home h1 { margin: 6px 0 4px; font-size: 26px; }
+.home-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.home-tools { display: flex; gap: 8px; }
+.home-tools .btn svg { width: 16px; height: 16px; }
+.settings > .notice { flex: 1 1 100%; }
+@media (max-width: 420px) { .home-tools .btn span { display: none; } .home-tools .btn { padding: 7px 9px; } }
+.home-tools .btn.active { outline: none; background: #4b4847; }
 .card { background: var(--panel); border-radius: var(--radius); padding: 16px; margin-top: 16px; }
 .settings { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 .settings label { display: flex; flex-direction: column; gap: 4px; color: var(--text-2); font-weight: 600; font-size: 12.5px; }

@@ -5,7 +5,7 @@ import { renderTraining, cleanupTraining } from './training-page.js';
 import { renderOpenings, cleanupOpenings } from './openings-page.js';
 import { $, $$, h, esc, fmtDate } from './util.js';
 import { CLS, TAG_LABEL } from '../lib/review.js';
-import { clsIcon } from './icons.js';
+import { clsIcon, ICON } from './icons.js';
 import * as aa from './auto-analyse.js';
 import { info, initInfo, GLOSSARY, glossaryHtml } from './glossary.js';
 import { applyTheme, boardOptions, pieceOptions } from './theme.js';
@@ -81,13 +81,20 @@ function renderUitleg() {
 
 // ---------- startpagina ----------
 let monthsShown = 1;
+let settingsOpen = false;
+let homeLoadedAt = 0;
 async function renderHome() {
   const user = store.setting('user');
   if (!user) return renderWelcome();
+  homeLoadedAt = Date.now();
   app.innerHTML = `<div class="home">
-    <h1>Mijn partijen</h1>
+    <div class="home-head"><h1>Mijn partijen</h1>
+      <div class="home-tools">
+        <button class="btn btn-small" id="refresh" title="Nieuwe partijen ophalen bij chess.com">${ICON.refresh}<span>Verversen</span></button>
+        <button class="btn btn-small${settingsOpen ? ' active' : ''}" id="settings-btn" aria-expanded="${settingsOpen}" aria-controls="settings">${ICON.gear}<span>Instellingen</span></button>
+      </div></div>
     <div class="muted">Klik op een partij voor de analyse: elke zet beoordeeld, met uitleg in gewone taal.</div>
-    <div class="card settings">
+    <div class="card settings${settingsOpen ? '' : ' hidden'}" id="settings">
       <label>chess.com-gebruikersnaam<input id="user" value="${esc(user)}" size="16"></label>
       <label><span>Analysediepte ${info('depth')}</span><select id="depth">${[12, 14, 16, 18].map(d => `<option value="${d}" ${store.setting('depth') === d ? 'selected' : ''}>${d}${d === 12 ? ' (snel)' : d === 14 ? ' (aanbevolen)' : d === 18 ? ' (traag)' : ''}</option>`).join('')}</select></label>
       <label><span>Zetten tonen als ${info('notation')}</span><select id="notation">${[['both', '♘Nf3 (icoon + letter)'], ['fig', '♘f3 (alleen icoon)'], ['letters', 'Nf3 (alleen letter)']].map(([v, t]) => `<option value="${v}" ${store.setting('notation') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
@@ -98,10 +105,17 @@ async function renderHome() {
       <label><span>Bord</span><select id="board-theme">${boardOptions(store.setting('board'))}</select></label>
       <label><span>Stukken</span><select id="piece-set">${pieceOptions(store.setting('pieces'))}</select></label>
       <button class="btn" id="save">Opslaan</button>
+      ${store.IS_WEB ? `<div class="notice">Wil je dat de <b>Game Review</b>-knop op chess.com deze analyse opent? Installeer dan de kleine hulpextensie: <a href="${REPO}#installeren" target="_blank" rel="noopener">uitleg</a>.</div>` : ''}
     </div>
-    ${store.IS_WEB ? `<div class="notice" style="margin-top:12px">Wil je dat de <b>Game Review</b>-knop op chess.com deze analyse opent? Installeer dan de kleine hulpextensie: <a href="${REPO}#installeren" target="_blank" rel="noopener">uitleg</a>.</div>` : ''}
     <div class="card"><div id="pend"></div><div id="games"><div class="muted">Partijen laden…</div></div></div>
   </div>`;
+  $('#settings-btn').addEventListener('click', e => {
+    settingsOpen = !settingsOpen;
+    $('#settings').classList.toggle('hidden', !settingsOpen);
+    e.currentTarget.classList.toggle('active', settingsOpen);
+    e.currentTarget.setAttribute('aria-expanded', settingsOpen);
+  });
+  $('#refresh').addEventListener('click', () => refreshHome());
   const syncAutoMax = () => { $('#auto-max').disabled = !$('#auto').checked; };
   $('#auto').addEventListener('change', syncAutoMax);
   syncAutoMax();
@@ -121,6 +135,7 @@ async function renderHome() {
     store.setSetting('autoMax', parseInt($('#auto-max').value, 10) || 0);
     if ($('#intercept')) store.setSetting('intercept', $('#intercept').checked);
     if (auto) aa.autoCheck();
+    settingsOpen = false;
     renderHome();
   });
   const box = $('#games');
@@ -209,6 +224,17 @@ async function renderHome() {
   });
   $$('tr.g', box).forEach(tr => { tr.dataset.bound = 1; });
 }
+
+// Partijenlijst opnieuw bij chess.com ophalen (knop, of als je na een tijdje terugkomt in de app)
+function refreshHome() {
+  store.clearChessComCache();
+  renderHome();
+  aa.autoCheck();
+}
+document.addEventListener('visibilitychange', () => {
+  const onHome = !location.hash || location.hash === '#/' || location.hash === '#';
+  if (document.visibilityState === 'visible' && onHome && $('#games') && Date.now() - homeLoadedAt > 60000) refreshHome();
+});
 
 // Back-up maken / terugzetten (bijv. om van de oude extensie naar de online app te verhuizen)
 function backupBar() {
