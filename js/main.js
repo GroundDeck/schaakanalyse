@@ -160,7 +160,9 @@ async function renderHome() {
   const status = (g, s) => {
     if (done.has(g.id)) return '<button class="btn btn-small">Bekijk</button>';
     if (s.current?.id === g.id) return `<span class="row-busy"><span class="spin"></span>${Math.round((100 * s.current.k) / Math.max(1, s.current.n))}%</span>`;
-    if (s.ids.has(g.id)) return '<span class="muted small">in de rij</span>';
+    // loopt er een rij: "Nu" zet deze partij vooraan (de huidige wordt even onderbroken)
+    if (s.ids.has(g.id)) return '<span class="queued"><span class="muted small">in de rij</span><button class="btn btn-small" data-now title="Deze partij nu analyseren, daarna verder met de rij">Nu</button></span>';
+    if (s.running && aa.isAnalysable(g)) return '<button class="btn btn-small" data-now title="Deze partij nu analyseren, daarna verder met de rij">Analyseer</button>';
     return '<button class="btn btn-small">Analyseer</button>';
   };
   const rowHtml = (g, s) => {
@@ -205,6 +207,14 @@ async function renderHome() {
     box.append(backupBar());
     paintPend(s);
   };
+  // knop "Nu"/"Analyseer" terwijl er een rij loopt: niet naar de partij gaan, maar hem vooraan zetten
+  box.addEventListener('click', e => {
+    const btn = e.target.closest('[data-now]');
+    if (!btn) return;
+    e.stopPropagation();
+    const g = games.find(x => x.id === btn.closest('tr.g')?.dataset.id);
+    if (g) aa.prioritize(g);
+  }, true);
   paint();
   // live bijwerken terwijl er op de achtergrond geanalyseerd wordt
   const unsub = aa.onChange(s => {
