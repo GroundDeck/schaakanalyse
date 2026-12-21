@@ -9,7 +9,7 @@ export const IS_SERVER = !IS_EXTENSION && location.protocol.startsWith('http') &
 export const IS_WEB = !IS_EXTENSION && !IS_SERVER && location.protocol.startsWith('http');
 
 // ---------- instellingen ----------
-const DEFAULTS = { user: '', depth: 14, showBest: true, intercept: true, sound: true, training: null, autoAnalyse: true, autoSince: null, notation: 'both', board: 'green', pieces: 'modern' };
+const DEFAULTS = { user: '', depth: 14, showBest: true, intercept: true, sound: true, training: null, autoAnalyse: true, autoSince: null, autoMax: 0, notation: 'both', board: 'green', pieces: 'modern' };
 export function setting(key) {
   const v = localStorage.getItem('sa.' + key);
   return v === null ? DEFAULTS[key] : JSON.parse(v);
@@ -197,7 +197,8 @@ export async function monthGames(url, timeoutMs) {
 
 // Partijen van de laatste maanden (maanden tegelijk ophalen = sneller).
 export async function recentGames(user, months = 1, skip = 0, timeoutMs = 45000) {
-  const list = (await archives(user, timeoutMs)).reverse().slice(skip, skip + months);
+  // kopie omdraaien: archives() geeft de gedeelde (gecachte) lijst terug, reverse() zou die zelf omdraaien
+  const list = [...(await archives(user, timeoutMs))].reverse().slice(skip, skip + months);
   const out = [];
   const perMonth = await Promise.all(list.map(url => monthGames(url, timeoutMs)));
   for (const games of perMonth) {
@@ -221,7 +222,7 @@ export async function findGame(numId, users = []) {
     if (tried.has(u)) continue;
     tried.add(u);
     let list;
-    try { list = (await archives(u)).reverse().slice(0, 12); } catch { continue; }
+    try { list = [...(await archives(u))].reverse().slice(0, 12); } catch { continue; }
     for (const url of list) {
       const games = await monthGames(url);
       const g = games.find(x => (x.url || '').endsWith('/' + numId));

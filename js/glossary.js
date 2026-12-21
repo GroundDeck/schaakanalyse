@@ -59,7 +59,8 @@ export const GLOSSARY = {
     title: 'Automatisch analyseren',
     text: `Staat de app open (in een tabblad), dan kijkt hij elke paar minuten of je een nieuwe partij hebt uitgespeeld, en analyseert die meteen.
       Partijen die nog bezig zijn, staan nog niet in de openbare archieven van chess.com en worden dus nooit geanalyseerd.
-      De computer rekent op jouw eigen pc, daarom alleen als de app open staat, en rustig (met 2 rekenkernen).`,
+      De computer rekent op jouw eigen apparaat, daarom alleen als de app open staat, en rustig (met 2 rekenkernen).
+      Met "Automatisch hoogstens" kies je hoeveel van je laatste partijen er zo vanzelf worden geanalyseerd; oudere partijen analyseer je dan zelf met de knop.`,
   },
 };
 

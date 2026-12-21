@@ -139,7 +139,12 @@ export async function autoCheck() {
     const months = new Date().getDate() <= 2 ? 2 : 1; // net een nieuwe maand: ook de vorige bekijken
     const games = await store.recentGames(user, months, 0, 45000);
     const have = new Set((await store.allAnalyses()).map(a => a.id));
-    const todo = games.filter(g => g.endTime >= since && !have.has(g.id) && isAnalysable(g)).reverse(); // oudste eerst
+    // games: nieuwste eerst. Met een limiet tellen alleen de laatste X partijen mee (ook als die al geanalyseerd zijn),
+    // zodat er na veel spelen niet een lange rij oude partijen op de achtergrond gaat rekenen.
+    const max = store.setting('autoMax') || 0;
+    let fresh = games.filter(g => g.endTime >= since && isAnalysable(g));
+    if (max > 0) fresh = fresh.slice(0, max);
+    const todo = fresh.filter(g => !have.has(g.id)).reverse(); // oudste eerst
     if (todo.length) enqueue(todo);
   } catch { /* chess.com even niet bereikbaar: volgende keer weer */ }
   finally { checking = false; }
