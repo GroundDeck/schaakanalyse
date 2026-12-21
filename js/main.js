@@ -81,6 +81,22 @@ function renderUitleg() {
 
 // ---------- startpagina ----------
 let monthsShown = 1;
+// zoeken en filters op de startpagina (blijven staan als de lijst opnieuw getekend wordt)
+const NO_FILTER = { q: '', result: '', speed: '', color: '', moves: '' };
+let filters = { ...NO_FILTER };
+const FILTER_SELECTS = [
+  ['result', 'Uitslag', [['', 'Alle uitslagen'], ['win', 'Gewonnen'], ['loss', 'Verloren'], ['draw', 'Remise']]],
+  ['speed', 'Tempo', [['', 'Alle tempo\'s'], ['bullet', 'Bullet'], ['blitz', 'Blitz'], ['rapid', 'Rapid'], ['daily', 'Daily']]],
+  ['color', 'Kleur', [['', 'Wit en zwart'], ['w', 'Ik had wit'], ['b', 'Ik had zwart']]],
+  ['moves', 'Zetten', [['', 'Alle partijen'], ['brilliant', 'Met een briljante zet'], ['great', 'Met een geweldige zet'], ['blunder', 'Met een blunder'], ['noblunder', 'Zonder blunder'], ['missed', 'Met een gemiste kans'], ['analysed', 'Geanalyseerd'], ['todo', 'Nog niet geanalyseerd']]],
+];
+// Naam van de opening: uit de analyse, anders uit de chess.com-link in de PGN (ECOUrl)
+function openingOf(g, a) {
+  const n = a?.review?.opening?.name || a?.opening;
+  if (n) return typeof n === 'string' ? n : n.name || '';
+  const url = /\[ECOUrl\s+"[^"]*\/openings\/([^"]+)"\]/.exec(g.pgn || '')?.[1];
+  return url ? decodeURIComponent(url).replace(/-/g, ' ') : '';
+}
 let settingsOpen = false;
 let homeLoadedAt = 0;
 async function renderHome() {
@@ -107,7 +123,7 @@ async function renderHome() {
       <button class="btn" id="save">Opslaan</button>
       ${store.IS_WEB ? `<div class="notice">Wil je dat de <b>Game Review</b>-knop op chess.com deze analyse opent? Installeer dan de kleine hulpextensie: <a href="${REPO}#installeren" target="_blank" rel="noopener">uitleg</a>.</div>` : ''}
     </div>
-    <div class="card"><div id="pend"></div><div id="games"><div class="muted">Partijen laden…</div></div></div>
+    <div class="card"><div id="pend"></div><div id="filters"></div><div id="games"><div class="muted">Partijen laden…</div></div></div>
   </div>`;
   $('#settings-btn').addEventListener('click', e => {
     settingsOpen = !settingsOpen;
@@ -204,8 +220,54 @@ async function renderHome() {
       pend.innerHTML = '';
     }
   };
+  const countsOf = g => {
+    const a = done.get(g.id);
+    return a ? (a.review?.summary?.[g.playerColor]?.counts || (a.playerColor === g.playerColor ? a.counts : null) || {}) : null;
+  };
+  const matches = g => {
+    const f = filters;
+    if (f.result && g.outcome !== f.result) return false;
+    if (f.speed && g.timeClass !== f.speed) return false;
+    if (f.color && g.playerColor !== f.color) return false;
+    if (f.moves) {
+      const c = countsOf(g);
+      if (f.moves === 'todo') return !c;
+      if (!c) return false;
+      if (f.moves === 'noblunder' && c.blunder) return false;
+      if (!['noblunder', 'analysed'].includes(f.moves) && !c[f.moves === 'missed' ? 'miss' : f.moves]) return false;
+    }
+    if (f.q) {
+      const opp = g.playerColor === 'w' ? g.black : g.white;
+      const hay = `${opp?.name || ''} ${openingOf(g, done.get(g.id))} ${g.howNl || ''}`.toLowerCase();
+      if (!f.q.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w))) return false;
+    }
+    return true;
+  };
+  const filterBar = $('#filters');
+  const paintFilters = () => {
+    const opps = [...new Set(games.map(g => (g.playerColor === 'w' ? g.black : g.white)?.name).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    filterBar.innerHTML = `<div class="filters">
+      <input type="search" id="f-q" list="f-opps" placeholder="Zoek tegenstander of opening" value="${esc(filters.q)}" autocomplete="off" enterkeyhint="search">
+      <datalist id="f-opps">${opps.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+      ${FILTER_SELECTS.map(([k, label, opts]) => `<select data-f="${k}" aria-label="${label}" class="${filters[k] ? 'on' : ''}">${opts.map(([v, t]) => `<option value="${v}" ${filters[k] === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`).join('')}
+    </div><div class="filter-info muted small" id="f-info"></div>`;
+    $('#f-q', filterBar).addEventListener('input', e => { filters.q = e.target.value.trim(); paint(); });
+    $$('select[data-f]', filterBar).forEach(sel => sel.addEventListener('change', e => {
+      filters[sel.dataset.f] = e.target.value;
+      sel.classList.toggle('on', !!e.target.value);
+      paint();
+    }));
+  };
+  const filterActive = () => Object.values(filters).some(Boolean);
   const paint = (s = aa.state()) => {
-    box.innerHTML = `<table class="games"><tr><th></th><th>Tegenstander</th><th class="c-meta">Einde</th><th class="c-meta">Lengte</th><th class="c-meta">Datum</th><th>Nauwk. ${info('accuracy')}</th><th></th></tr>${games.map(g => rowHtml(g, s)).join('')}</table>
+    const shown = games.filter(matches);
+    const fi = $('#f-info', filterBar);
+    if (fi) {
+      fi.innerHTML = filterActive() ? `${shown.length} van ${games.length} partijen <button type="button" class="linkbtn" id="f-reset">Filters wissen</button>` : '';
+      $('#f-reset', fi)?.addEventListener('click', () => { filters = { ...NO_FILTER }; paintFilters(); paint(); });
+    }
+    const empty = `<div class="muted" style="padding:14px 0">Geen partijen gevonden met deze filters. Zoek je verder terug? Laad dan oudere partijen.</div>`;
+    box.innerHTML = `${shown.length ? `<table class="games"><tr><th></th><th>Tegenstander</th><th class="c-meta">Einde</th><th class="c-meta">Lengte</th><th class="c-meta">Datum</th><th>Nauwk. ${info('accuracy')}</th><th></th></tr>${shown.map(g => rowHtml(g, s)).join('')}</table>` : empty}
       <div style="margin-top:12px"><button class="btn btn-small" id="more">Oudere partijen laden</button></div>`;
     $$('tr.g', box).forEach(tr => { tr.dataset.bound = 1; tr.addEventListener('click', () => { location.hash = `#/game/${tr.dataset.id}?u=${encodeURIComponent(user)}`; }); });
     $('#more', box).addEventListener('click', () => { monthsShown++; renderHome(); });
@@ -220,6 +282,7 @@ async function renderHome() {
     const g = games.find(x => x.id === btn.closest('tr.g')?.dataset.id);
     if (g) aa.prioritize(g);
   }, true);
+  paintFilters();
   paint();
   // live bijwerken terwijl er op de achtergrond geanalyseerd wordt
   const unsub = aa.onChange(s => {
@@ -244,6 +307,7 @@ async function renderHome() {
       const key = list => list.map(g => `${g.id}:${g.outcome}`).join();
       if (key(fresh) === key(games)) return;
       games = fresh;
+      paintFilters();
       paint();
     }).catch(() => { /* chess.com even niet bereikbaar: de bewaarde lijst blijft staan */ });
   }
