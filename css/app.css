@@ -16,6 +16,10 @@
   font-family: "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
 }
 * { box-sizing: border-box; }
+/* Snel achter elkaar tikken (zet verder) mag op iPad/iPhone niet inzoomen; knijpen om te zoomen blijft werken.
+   Op elk element, want touch-action wordt niet geërfd. :where() = geen voorrang, dus bord-regels winnen altijd. */
+:where(*) { touch-action: manipulation; }
+button, .btn { -webkit-user-select: none; user-select: none; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
 body { font-size: 14px; line-height: 1.4; }
 a { color: inherit; }
