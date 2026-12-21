@@ -141,10 +141,15 @@ async function renderHome() {
   const box = $('#games');
   const pend = $('#pend');
   let games, done;
+  // Eerst de eigen kopie van de vorige keer tonen (meteen), en ondertussen bij chess.com verversen.
+  const freshP = store.recentGames(user, monthsShown);
+  freshP.catch(() => {});
+  let cached = null;
   try {
-    const [g, analyses] = await Promise.all([store.recentGames(user, monthsShown), store.allAnalyses()]);
-    games = g;
+    const [c, analyses] = await Promise.all([store.cachedRecentGames(user, monthsShown).catch(() => null), store.allAnalyses()]);
     done = new Map(analyses.map(a => [a.id, a]));
+    cached = c?.length ? c : null;
+    games = cached || await freshP;
   } catch (e) {
     box.innerHTML = `<div class="err">Kon je partijen niet laden: ${esc(e.message)}</div><div style="margin-top:10px"><button class="btn btn-small" id="retry">Opnieuw proberen</button></div>`;
     $('#retry', box).addEventListener('click', () => renderHome());
@@ -202,7 +207,7 @@ async function renderHome() {
   const paint = (s = aa.state()) => {
     box.innerHTML = `<table class="games"><tr><th></th><th>Tegenstander</th><th class="c-meta">Einde</th><th class="c-meta">Lengte</th><th class="c-meta">Datum</th><th>Nauwk. ${info('accuracy')}</th><th></th></tr>${games.map(g => rowHtml(g, s)).join('')}</table>
       <div style="margin-top:12px"><button class="btn btn-small" id="more">Oudere partijen laden</button></div>`;
-    $$('tr.g', box).forEach(tr => tr.addEventListener('click', () => { location.hash = `#/game/${tr.dataset.id}?u=${encodeURIComponent(user)}`; }));
+    $$('tr.g', box).forEach(tr => { tr.dataset.bound = 1; tr.addEventListener('click', () => { location.hash = `#/game/${tr.dataset.id}?u=${encodeURIComponent(user)}`; }); });
     $('#more', box).addEventListener('click', () => { monthsShown++; renderHome(); });
     box.append(backupBar());
     paintPend(s);
@@ -232,7 +237,16 @@ async function renderHome() {
     $$('tr.g', box).forEach(tr => { if (!tr.dataset.bound) { tr.dataset.bound = 1; tr.addEventListener('click', () => { location.hash = `#/game/${tr.dataset.id}?u=${encodeURIComponent(user)}`; }); } });
     paintPend(s);
   });
-  $$('tr.g', box).forEach(tr => { tr.dataset.bound = 1; });
+  // De lijst kwam uit de eigen kopie: zodra chess.com antwoordt, bijwerken als er iets veranderd is.
+  if (cached) {
+    freshP.then(fresh => {
+      if (!box.isConnected || !fresh.length) return;
+      const key = list => list.map(g => `${g.id}:${g.outcome}`).join();
+      if (key(fresh) === key(games)) return;
+      games = fresh;
+      paint();
+    }).catch(() => { /* chess.com even niet bereikbaar: de bewaarde lijst blijft staan */ });
+  }
 }
 
 // Partijenlijst opnieuw bij chess.com ophalen (knop, of als je na een tijdje terugkomt in de app)

@@ -190,21 +190,75 @@ function getJson(url, timeoutMs = 45000, maxAge = 60000) {
 }
 // Verversknop: alles opnieuw bij chess.com vragen
 export function clearChessComCache() { jsonCache.clear(); }
-export async function archives(user, timeoutMs) {
-  const j = await getJson(`${API}/${encodeURIComponent(user.toLowerCase())}/games/archives`, timeoutMs);
-  return j.archives || [];
+
+// ---------- eigen kopie van chess.com-archieven ----------
+// Een eigen database (los van de analyses, zodat die nooit hoeft te worden omgezet): de maandarchieven en
+// de lijst met maanden. Een afgelopen maand verandert niet meer en wordt daarom nooit opnieuw opgehaald;
+// de huidige maand en de lijst dienen alleen om de startpagina meteen te tonen, daarna wordt er ververst.
+let cdbp = null;
+function cacheDb() {
+  cdbp ||= new Promise((resolve, reject) => {
+    const r = indexedDB.open('schaakanalyse-chesscom', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('json', { keyPath: 'url' });
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+  return cdbp;
 }
-export async function monthGames(url, timeoutMs) {
-  const j = await getJson(url, timeoutMs);
-  return j.games || [];
+async function cacheGet(url) {
+  try {
+    const d = await cacheDb();
+    return await new Promise((resolve, reject) => {
+      const req = d.transaction('json').objectStore('json').get(url);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+  } catch { return null; }
+}
+async function cachePut(entry) {
+  try {
+    const d = await cacheDb();
+    await new Promise((resolve, reject) => {
+      const tx = d.transaction('json', 'readwrite');
+      tx.objectStore('json').put(entry);
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (e) { console.warn('Archief bewaren', e); }
 }
 
-// Partijen van de laatste maanden (maanden tegelijk ophalen = sneller).
-export async function recentGames(user, months = 1, skip = 0, timeoutMs = 45000) {
-  // kopie omdraaien: archives() geeft de gedeelde (gecachte) lijst terug, reverse() zou die zelf omdraaien
-  const list = [...(await archives(user, timeoutMs))].reverse().slice(skip, skip + months);
+// Is deze maand (archief-URL eindigt op /JJJJ/MM) helemaal voorbij? Een dag marge voor partijen die rond middernacht eindigden.
+export function monthClosed(url, now = Date.now()) {
+  const m = /\/(\d{4})\/(\d{2})\/?$/.exec(url || '');
+  if (!m) return false;
+  return now >= Date.UTC(+m[1], +m[2], 1) + 86400000; // Date.UTC telt maanden vanaf 0: +m[2] = de maand erna
+}
+
+// Alleen wat de app gebruikt (scheelt opslag: chess.com stuurt per partij veel meer mee)
+function slimGame(g) {
+  const p = x => ({ username: x?.username, rating: x?.rating, result: x?.result });
+  return { url: g.url, uuid: g.uuid, end_time: g.end_time, time_control: g.time_control, time_class: g.time_class, rated: g.rated, rules: g.rules, white: p(g.white), black: p(g.black), pgn: g.pgn };
+}
+
+const archivesUrl = user => `${API}/${encodeURIComponent(user.toLowerCase())}/games/archives`;
+export async function archives(user, timeoutMs) {
+  const url = archivesUrl(user);
+  const j = await getJson(url, timeoutMs);
+  const list = j.archives || [];
+  cachePut({ url, t: Date.now(), archives: list });
+  return list;
+}
+export async function monthGames(url, timeoutMs) {
+  const hit = await cacheGet(url);
+  if (hit?.closed) return hit.games;
+  const j = await getJson(url, timeoutMs);
+  const games = (j.games || []).map(slimGame);
+  cachePut({ url, t: Date.now(), closed: monthClosed(url), games });
+  return games;
+}
+
+function recordsOf(perMonth, user) {
   const out = [];
-  const perMonth = await Promise.all(list.map(url => monthGames(url, timeoutMs)));
   for (const games of perMonth) {
     for (const g of games) {
       if (g.rules !== 'chess') continue;
@@ -214,6 +268,23 @@ export async function recentGames(user, months = 1, skip = 0, timeoutMs = 45000)
     }
   }
   return out.sort((a, b) => b.endTime - a.endTime);
+}
+
+// Partijen van de laatste maanden (maanden tegelijk ophalen = sneller).
+export async function recentGames(user, months = 1, skip = 0, timeoutMs = 45000) {
+  // kopie omdraaien: archives() geeft de gedeelde (gecachte) lijst terug, reverse() zou die zelf omdraaien
+  const list = [...(await archives(user, timeoutMs))].reverse().slice(skip, skip + months);
+  return recordsOf(await Promise.all(list.map(url => monthGames(url, timeoutMs))), user);
+}
+
+// Dezelfde lijst uit de eigen kopie, zonder chess.com (kan iets verouderd zijn). null als er iets ontbreekt.
+export async function cachedRecentGames(user, months = 1) {
+  const arch = await cacheGet(archivesUrl(user));
+  if (!arch?.archives?.length) return null;
+  const list = [...arch.archives].reverse().slice(0, months);
+  const perMonth = await Promise.all(list.map(cacheGet));
+  if (perMonth.some(m => !m)) return null;
+  return recordsOf(perMonth.map(m => m.games), user);
 }
 
 // Zoek een afgelopen partij op ID in de openbare archieven van de spelers.
