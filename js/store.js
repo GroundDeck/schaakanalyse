@@ -164,7 +164,9 @@ function getJson(url, timeoutMs = 45000, maxAge = 60000) {
     // Eén keer opnieuw proberen bij een haperende verbinding (chess.com is soms traag); niet bij "niet gevonden".
     for (let attempt = 0; ; attempt++) {
       try {
-        r = await fetch(url, AbortSignal.timeout ? { signal: AbortSignal.timeout(timeoutMs) } : {});
+        // no-cache: de browser mag een eerder antwoord alleen gebruiken als chess.com zegt dat het niet veranderd is
+        // (ETag, kort 304-antwoord). Anders kan een nieuwe partij minutenlang uit de browsercache wegblijven.
+        r = await fetch(url, { cache: 'no-cache', ...(AbortSignal.timeout ? { signal: AbortSignal.timeout(timeoutMs) } : {}) });
         if (r.ok || r.status === 404 || attempt >= 1) break;
       } catch (e) {
         if (attempt >= 1) {
@@ -186,6 +188,8 @@ function getJson(url, timeoutMs = 45000, maxAge = 60000) {
   p.catch(() => jsonCache.delete(url));
   return p;
 }
+// Verversknop: alles opnieuw bij chess.com vragen
+export function clearChessComCache() { jsonCache.clear(); }
 export async function archives(user, timeoutMs) {
   const j = await getJson(`${API}/${encodeURIComponent(user.toLowerCase())}/games/archives`, timeoutMs);
   return j.archives || [];
