@@ -43,7 +43,7 @@ function emitSoon() {
   if (now - emitT > 400) { emitT = now; emit(); }
 }
 
-// records: partij-records (zoals store.recentGames ze geeft). Geeft het aantal nieuw toegevoegde terug.
+// records: partij-records (zoals store.recentGames ze geeft). De rij loopt altijd van nieuw naar oud. Geeft het aantal nieuw toegevoegde terug.
 export function enqueue(records, { fast = false } = {}) {
   const have = state().ids;
   let added = 0;
@@ -54,6 +54,8 @@ export function enqueue(records, { fast = false } = {}) {
     added++;
   }
   total += added;
+  // nieuwste partij eerst, ook als er al een rij liep (je wilt je laatste partij het snelst zien)
+  queue.sort((a, b) => (b.endTime || 0) - (a.endTime || 0));
   if (fast) full = true;
   if (added && !running) run();
   emit();
@@ -144,7 +146,7 @@ export async function autoCheck() {
     const max = store.setting('autoMax') || 0;
     let fresh = games.filter(g => g.endTime >= since && isAnalysable(g));
     if (max > 0) fresh = fresh.slice(0, max);
-    const todo = fresh.filter(g => !have.has(g.id)).reverse(); // oudste eerst
+    const todo = fresh.filter(g => !have.has(g.id));
     if (todo.length) enqueue(todo);
   } catch { /* chess.com even niet bereikbaar: volgende keer weer */ }
   finally { checking = false; }
