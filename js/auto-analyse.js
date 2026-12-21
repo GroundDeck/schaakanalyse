@@ -20,6 +20,8 @@ let stopFlag = false;
 let paused = 0;
 let lastError = null;
 let emitT = 0;
+let urgent = null; // id van de partij die voorrang kreeg (komt vooraan, ook na sorteren)
+let jump = false;  // true = huidige partij onderbreken voor de partij met voorrang
 
 // Afgelopen partij die de moeite waard is (geen afgebroken partij van 2 zetten, geen oefenpartij)
 export function isAnalysable(g) {
@@ -55,15 +57,30 @@ export function enqueue(records, { fast = false } = {}) {
   }
   total += added;
   // nieuwste partij eerst, ook als er al een rij liep (je wilt je laatste partij het snelst zien)
-  queue.sort((a, b) => (b.endTime || 0) - (a.endTime || 0));
+  queue.sort((a, b) => (b.id === urgent) - (a.id === urgent) || (b.endTime || 0) - (a.endTime || 0));
   if (fast) full = true;
   if (added && !running) run();
   emit();
   return added;
 }
 
+// "Nu analyseren": deze partij meteen. Loopt er al een andere, dan wordt die onderbroken
+// en daarna als eerste weer opgepakt (opnieuw vanaf het begin); daarna gaat de rij gewoon verder.
+export function prioritize(rec) {
+  if (!rec?.id || !isAnalysable(rec) || current?.rec.id === rec.id) return;
+  const i = queue.findIndex(r => r.id === rec.id);
+  if (i >= 0) queue.splice(i, 1); else total++;
+  queue.unshift(rec);
+  urgent = rec.id;
+  full = true; // je wacht erop: alle engines
+  if (!running) run();
+  else if (current) jump = true;
+  emit();
+}
+
 export function stop() {
   queue.length = 0;
+  urgent = null;
   stopFlag = true;
   emit();
 }
@@ -87,6 +104,11 @@ async function run() {
       while (paused > 0 && !stopFlag) await sleep(400);
       if (stopFlag) break;
       const rec = queue.shift();
+      if (urgent && rec.id !== urgent && queue.some(r => r.id === urgent)) { // voorrang kwam er net tussen
+        queue.splice(queue.findIndex(r => r.id === urgent) + 1, 0, rec);
+        continue;
+      }
+      if (rec.id === urgent) urgent = null;
       if (await store.getAnalysis(rec.id)) { done++; emit(); continue; } // al geanalyseerd (bijv. via de reviewpagina)
       if (poolFull !== full) {
         engines.forEach(e => e.terminate());
@@ -94,16 +116,18 @@ async function run() {
         poolFull = full;
       }
       current = { rec, k: 0, n: (rec.plies || 40) + 1 };
+      jump = false;
       emit();
       let a;
       try {
         a = await analyseGameRecord(engines, rec, {
           depth: Math.min(14, store.setting('depth') || 14), multipv: 3, movetime: 1500, openings,
-          shouldStop: () => stopFlag || paused > 0,
+          shouldStop: () => stopFlag || paused > 0 || jump,
           onProgress: (k, n) => { current.k = k; current.n = n; emitSoon(); },
         });
       } catch (e) {
         current = null;
+        if (jump && !stopFlag) { jump = false; queue.splice(1, 0, rec); emit(); continue; } // na de partij met voorrang
         if (paused > 0 && !stopFlag) { queue.unshift(rec); continue; } // na de pauze opnieuw
         if (stopFlag) break;
         throw e;
