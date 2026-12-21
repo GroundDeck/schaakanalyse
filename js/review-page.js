@@ -16,7 +16,7 @@ import { BOT_LEVELS, levelById, levelForRating, pickBotMove } from '../lib/bot.j
 import { clsIcon, CLS_HELP, ICON } from './icons.js';
 import { $, $$, h, esc as escRaw, fmtClock, evalWords, evClass, figText, sanWords } from './util.js';
 import * as store from './store.js';
-import { createEngine, createEnginePool, poolSize, LiveAnalyser } from './engine-web.js';
+import { createEngine, borrowEngines, returnEngines, poolSize, LiveAnalyser } from './engine-web.js';
 import { playSound, playMove, soundEnabled } from './sound.js';
 
 const esc = s => escRaw(figText(s));
@@ -54,9 +54,9 @@ export async function renderReview(root, id, params, opts = {}) {
   root.append(shell);
   Chessground($('#board'), { viewOnly: true, coordinates: true });
   const body = $('#pbody');
-  const openings = await store.openings();
-
+  const openingsP = store.openings(); // tegelijk met de opgeslagen analyse ophalen
   let analysis = opts.record ? null : sessionAnalyses.get(id) || await store.getAnalysis(id);
+  const openings = await openingsP;
   let notice = opts.notice || null;
   // Stond er een andere gebruikersnaam ingesteld toen deze partij werd geanalyseerd? Dan nu vanuit jouw kant bekijken.
   if (analysis && !sessionAnalyses.has(id)) {
@@ -71,6 +71,18 @@ export async function renderReview(root, id, params, opts = {}) {
   if (analysis && !sessionAnalyses.has(id)) analysis = await store.upgradeAnalysis(analysis);
   if (!analysis) {
     let rec = opts.record || null;
+    // engines alvast opstarten terwijl de partij nog wordt opgezocht (scheelt wachten)
+    aa.remove(id);
+    aa.pause(); // achtergrond-analyse even stil, zodat deze partij alle rekenkracht krijgt
+    const enginesP = borrowEngines(poolSize());
+    enginesP.catch(() => {});
+    let finished = false;
+    const release = () => {
+      if (finished) return;
+      finished = true;
+      enginesP.then(() => returnEngines({ stop: !body.isConnected }), () => {});
+      aa.resume();
+    };
     try {
       if (rec) { /* opnieuw analyseren: record is al bekend */ } else if (id.startsWith('cc-')) {
         body.innerHTML = '<div class="big-msg"><h2>Partij opzoeken…</h2><p>In de openbare archieven van chess.com.</p></div>';
@@ -80,10 +92,12 @@ export async function renderReview(root, id, params, opts = {}) {
         if (pgn) rec = store.pgnToRecord(pgn);
       }
     } catch (e) {
+      release();
       body.innerHTML = `<div class="err">Kon chess.com niet bereiken: ${esc(e.message)}</div>`;
       return;
     }
     if (!rec) {
+      release();
       body.innerHTML = `<div class="big-msg"><h2>Partij niet gevonden</h2><p>Deze partij staat (nog) niet in de openbare archieven van chess.com.</p>
         <p class="muted">Is de partij nog bezig? Analyse werkt alleen voor afgelopen partijen: hulp van een engine tijdens een partij is valsspelen. Net afgelopen? Probeer het over een minuutje opnieuw.</p>
         <p><a class="btn" href="#/">Naar mijn partijen</a></p></div>`;
@@ -93,15 +107,13 @@ export async function renderReview(root, id, params, opts = {}) {
     const depth = store.setting('depth');
     body.innerHTML = `<div class="big-msg"><h2>Partij wordt geanalyseerd</h2><p>${escRaw(rec.white.name)} – ${escRaw(rec.black.name)} · Stockfish 19 · diepte ${depth}</p><div class="progress"><div style="width:0%"></div></div><p class="muted" id="prog-txt">Engines starten…</p></div>`;
     let engines = [];
-    aa.remove(id);
-    aa.pause(); // achtergrond-analyse even stil, zodat deze partij alle rekenkracht krijgt
     try {
-      engines = await createEnginePool(poolSize());
+      engines = await enginesP;
       const bar = $('.progress > div', body);
       const txt = $('#prog-txt', body);
       const t0 = performance.now();
       analysis = await analyseGameRecord(engines, rec, {
-        depth, multipv: 3, movetime: PER_POSITION_MS, openings,
+        depth, multipv: 2, movetime: PER_POSITION_MS, openings,
         shouldStop: () => !body.isConnected,
         onProgress: (k, n) => {
           bar.style.width = `${(100 * k / n).toFixed(0)}%`;
@@ -115,8 +127,7 @@ export async function renderReview(root, id, params, opts = {}) {
       if (body.isConnected) body.innerHTML = `<div class="err">Analyse mislukt: ${esc(e.message)}</div>`;
       return;
     } finally {
-      engines.forEach(e => e.terminate());
-      aa.resume();
+      release();
     }
   }
   if (!body.isConnected) return;

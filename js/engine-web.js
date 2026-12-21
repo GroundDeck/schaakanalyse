@@ -28,6 +28,43 @@ export async function createEnginePool(n = poolSize()) {
   return ok;
 }
 
+// Gedeelde engines voor hele partijen (de analyse-rij en de reviewpagina). Opstarten kost tijd en geheugen,
+// dus wie engines nodig heeft leent ze hier en geeft ze daarna terug. Een minuut zonder gebruik: afsluiten.
+const IDLE_MS = 60000;
+const shared = { engines: [], adding: null, users: 0, idleT: null };
+
+export async function borrowEngines(n = poolSize()) {
+  shared.users++;
+  clearTimeout(shared.idleT);
+  try {
+    while (shared.engines.length < n) {
+      const before = shared.engines.length;
+      shared.adding ||= createEnginePool(n - before)
+        .then(list => { shared.engines.push(...list); })
+        .finally(() => { shared.adding = null; });
+      await shared.adding;
+      if (shared.engines.length === before) break; // geen extra engine bij te maken: verder met wat er is
+    }
+  } catch (e) {
+    if (!shared.engines.length) { returnEngines(); throw e; }
+    // een deel startte niet: verder met de engines die er al zijn
+  }
+  return shared.engines.slice(0, n);
+}
+
+// stop = lopende zoektochten afbreken (bijv. als de pagina wordt verlaten)
+export function returnEngines({ stop = false } = {}) {
+  if (stop) shared.engines.forEach(e => e.stop());
+  shared.users = Math.max(0, shared.users - 1);
+  if (shared.users) return;
+  clearTimeout(shared.idleT);
+  shared.idleT = setTimeout(() => {
+    if (shared.users) return;
+    shared.engines.forEach(e => e.terminate());
+    shared.engines = [];
+  }, IDLE_MS);
+}
+
 // Live-analyse van één stelling, met annuleren als de stelling verandert.
 export class LiveAnalyser {
   constructor() {

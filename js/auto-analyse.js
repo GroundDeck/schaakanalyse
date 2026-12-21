@@ -3,7 +3,7 @@
 // - Automatisch: nieuwe afgelopen partijen, met maar 2 engines, zodat je computer niet volloopt.
 // De rij blijft doorlopen als je naar een andere pagina gaat (zolang de app open staat).
 import * as store from './store.js';
-import { createEnginePool, poolSize } from './engine-web.js';
+import { borrowEngines, returnEngines, poolSize } from './engine-web.js';
 import { analyseGameRecord } from '../lib/analyse-game.js';
 
 const PRACTICE_EVENT = 'Oefenpartij tegen de computer';
@@ -22,6 +22,7 @@ let lastError = null;
 let emitT = 0;
 let urgent = null; // id van de partij die voorrang kreeg (komt vooraan, ook na sorteren)
 let jump = false;  // true = huidige partij onderbreken voor de partij met voorrang
+let engines = [];  // geleende engines (gedeeld met de reviewpagina, zie engine-web.js)
 
 // Afgelopen partij die de moeite waard is (geen afgebroken partij van 2 zetten, geen oefenpartij)
 export function isAnalysable(g) {
@@ -74,7 +75,7 @@ export function prioritize(rec) {
   urgent = rec.id;
   full = true; // je wacht erop: alle engines
   if (!running) run();
-  else if (current) jump = true;
+  else if (current) { jump = true; abortCurrent(); }
   emit();
 }
 
@@ -82,21 +83,27 @@ export function stop() {
   queue.length = 0;
   urgent = null;
   stopFlag = true;
+  abortCurrent();
   emit();
+}
+// De stelling waar de engines nu aan rekenen afbreken, zodat de rij meteen reageert (niet pas na de tijdslimiet).
+// Alleen als de rij zelf aan het rekenen is: tijdens een pauze rekent de reviewpagina op dezelfde engines.
+function abortCurrent() {
+  if (current && paused === 0) engines.forEach(e => e.stop());
 }
 export function remove(id) {
   const i = queue.findIndex(r => r.id === id);
   if (i >= 0) { queue.splice(i, 1); total = Math.max(0, total - 1); emit(); }
 }
 // Even pauzeren (bijv. terwijl de reviewpagina zelf een partij analyseert): de partij die bezig was, komt vooraan terug.
-export function pause() { paused++; }
+export function pause() { abortCurrent(); paused++; }
 export function resume() { paused = Math.max(0, paused - 1); }
 
 async function run() {
   running = true;
   stopFlag = false;
   lastError = null;
-  let engines = [];
+  engines = [];
   let poolFull = null;
   try {
     const openings = await store.openings();
@@ -111,8 +118,9 @@ async function run() {
       if (rec.id === urgent) urgent = null;
       if (await store.getAnalysis(rec.id)) { done++; emit(); continue; } // al geanalyseerd (bijv. via de reviewpagina)
       if (poolFull !== full) {
-        engines.forEach(e => e.terminate());
-        engines = await createEnginePool(full ? poolSize() : Math.min(2, poolSize()));
+        if (engines.length) returnEngines();
+        engines = [];
+        engines = await borrowEngines(full ? poolSize() : Math.min(2, poolSize()));
         poolFull = full;
       }
       current = { rec, k: 0, n: (rec.plies || 40) + 1 };
@@ -121,7 +129,7 @@ async function run() {
       let a;
       try {
         a = await analyseGameRecord(engines, rec, {
-          depth: Math.min(14, store.setting('depth') || 14), multipv: 3, movetime: 1500, openings,
+          depth: Math.min(14, store.setting('depth') || 14), multipv: 2, movetime: 1500, openings,
           shouldStop: () => stopFlag || paused > 0 || jump,
           onProgress: (k, n) => { current.k = k; current.n = n; emitSoon(); },
         });
@@ -141,7 +149,8 @@ async function run() {
     lastError = e.message;
     console.warn('Achtergrond-analyse', e);
   } finally {
-    engines.forEach(e => e.terminate());
+    if (engines.length) returnEngines();
+    engines = [];
     running = false;
     current = null;
     const finished = done;
