@@ -93,6 +93,7 @@ async function renderHome() {
       <label><span>Zetten tonen als ${info('notation')}</span><select id="notation">${[['both', '♘Nf3 (icoon + letter)'], ['fig', '♘f3 (alleen icoon)'], ['letters', 'Nf3 (alleen letter)']].map(([v, t]) => `<option value="${v}" ${store.setting('notation') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       ${store.IS_EXTENSION ? `<label class="check"><input type="checkbox" id="intercept" ${store.setting('intercept') ? 'checked' : ''}> Game Review-knop op chess.com opent deze analyse</label>` : ''}
       <label class="check"><input type="checkbox" id="auto" ${store.setting('autoAnalyse') ? 'checked' : ''}> Nieuwe partijen automatisch analyseren ${info('auto')}</label>
+      <label><span>Automatisch hoogstens</span><select id="auto-max">${[[0, 'alle nieuwe partijen'], [1, 'de laatste partij'], [3, 'de laatste 3 partijen'], [5, 'de laatste 5 partijen'], [10, 'de laatste 10 partijen'], [20, 'de laatste 20 partijen']].map(([v, t]) => `<option value="${v}" ${(store.setting('autoMax') || 0) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label class="check"><input type="checkbox" id="sound" ${store.setting('sound') ? 'checked' : ''}> Geluid</label>
       <label><span>Bord</span><select id="board-theme">${boardOptions(store.setting('board'))}</select></label>
       <label><span>Stukken</span><select id="piece-set">${pieceOptions(store.setting('pieces'))}</select></label>
@@ -101,6 +102,9 @@ async function renderHome() {
     ${store.IS_WEB ? `<div class="notice" style="margin-top:12px">Wil je dat de <b>Game Review</b>-knop op chess.com deze analyse opent? Installeer dan de kleine hulpextensie: <a href="${REPO}#installeren" target="_blank" rel="noopener">uitleg</a>.</div>` : ''}
     <div class="card"><div id="pend"></div><div id="games"><div class="muted">Partijen laden…</div></div></div>
   </div>`;
+  const syncAutoMax = () => { $('#auto-max').disabled = !$('#auto').checked; };
+  $('#auto').addEventListener('change', syncAutoMax);
+  syncAutoMax();
   // bord en stukken: meteen toepassen (je ziet het direct) en bewaren
   for (const [sel, key] of [['#board-theme', 'board'], ['#piece-set', 'pieces']]) {
     $(sel).addEventListener('change', e => { store.setSetting(key, e.target.value); applyTheme(); });
@@ -114,6 +118,7 @@ async function renderHome() {
     const auto = $('#auto').checked;
     if (auto && !store.setting('autoAnalyse')) store.setSetting('autoSince', Math.floor(Date.now() / 1000));
     store.setSetting('autoAnalyse', auto);
+    store.setSetting('autoMax', parseInt($('#auto-max').value, 10) || 0);
     if ($('#intercept')) store.setSetting('intercept', $('#intercept').checked);
     if (auto) aa.autoCheck();
     renderHome();
