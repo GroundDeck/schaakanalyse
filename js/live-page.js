@@ -577,6 +577,7 @@ class LiveView {
       },
       undo: () => { latest(); this.undo(); },
       orientation: () => this.s.orientation,
+      fix: () => { latest(); this.startSetup(); this.root.querySelector('.cg-wrap, cg-board')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); },
       closed: () => { this.cam.destroy(); this.cam = null; this.renderPanel(); },
     });
     this.renderPanel();
