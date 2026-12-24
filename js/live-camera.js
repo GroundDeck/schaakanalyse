@@ -9,8 +9,8 @@ import { ICON } from './icons.js';
 import * as store from './store.js';
 
 const esc = s => escRaw(figText(s));
-const SIZE = 384; // langste kant van het beeld waarmee gerekend wordt
-const TICK_MS = 120; // minstens zoveel tijd tussen twee beelden
+const SIZE = 512; // langste kant van het beeld waarmee gerekend wordt
+const TICK_MS = 80; // minstens zoveel tijd tussen twee beelden
 const GLIDE_MS = 1100; // animatie van een zet in de overlay
 const CORNERS = ['a8', 'h8', 'h1', 'a1']; // met de klok mee, gezien vanaf wit
 const FIG = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
