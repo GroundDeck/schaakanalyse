@@ -1,4 +1,5 @@
 // Gegevens: instellingen, opgeslagen analyses (IndexedDB + optioneel de lokale server) en chess.com Public API.
+import { savedGames, mergeSaved } from './live-store.js';
 import { toRecord, plyCount } from '../lib/chesscom.js';
 import { refreshedReview, REVIEW_VERSION } from '../lib/analyse-game.js';
 
@@ -127,7 +128,7 @@ export async function fullAnalyses() {
 
 // Back-up: al je analyses + trainingsvoortgang in één bestand (om te verhuizen naar een andere browser/computer)
 export async function exportBackup() {
-  return { app: 'schaakanalyse', version: 1, exported: new Date().toISOString(), user: setting('user'), training: setting('training'), analyses: await fullAnalyses() };
+  return { app: 'schaakanalyse', version: 1, exported: new Date().toISOString(), user: setting('user'), training: setting('training'), analyses: await fullAnalyses(), live: savedGames() };
 }
 export async function importBackup(data) {
   if (!data || data.app !== 'schaakanalyse' || !Array.isArray(data.analyses)) throw new Error('Dit is geen back-up van Mijn Schaakanalyse.');
@@ -137,6 +138,7 @@ export async function importBackup(data) {
     await saveAnalysis(a);
     n++;
   }
+  mergeSaved(data.live);
   if (data.training && !setting('training')) setSetting('training', data.training);
   if (data.user && !setting('user')) setSetting('user', data.user);
   return n;
