@@ -591,3 +591,41 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
 /* ---------- review: kant kiezen / opnieuw analyseren ---------- */
 .game-tools .gt-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; color: var(--text-2); }
 .game-tools select { background: var(--panel-2); color: #fff; border: 1px solid var(--line); border-radius: 5px; padding: 5px 8px; font: inherit; margin-left: 6px; }
+
+/* ---------- live bord ---------- */
+.live .panel-nav .btn:disabled { opacity: .4; cursor: default; filter: none; }
+.live .panel-nav .nav-best { flex: 2.2; font-size: 13px; gap: 5px; white-space: nowrap; }
+.live .panel-nav .nav-best svg { width: 18px; height: 18px; }
+.live .panel-nav .nav-best.active { background: var(--green); outline: none; }
+.live .cands { min-height: 0; }
+.live .cand:hover { background: #ffffff08; border-color: transparent; }
+.live .movelist .mv.off { opacity: .4; }
+.live .btn-go { font-size: 14px; padding: 8px 12px; }
+.live .spoiler { font-family: inherit; }
+/* een los stuk (keuzebalk, promotie): zelfde set als op het bord */
+.piece-box { display: block; width: 100%; height: auto; aspect-ratio: 1; }
+.piece-box piece { position: static; display: block; width: 100%; height: 100%; }
+.promo { position: absolute; inset: 0; z-index: 20; background: #0007; }
+.promo-list { position: absolute; top: 0; width: 12.5%; display: flex; flex-direction: column; background: #f0f0f0; border-radius: 4px; box-shadow: 0 4px 16px #0009; }
+.promo-list.up { top: auto; bottom: 0; flex-direction: column-reverse; }
+.promo-list button { padding: 0; }
+.promo-list button:hover { background: #81b64c88; }
+.setup-hit { position: absolute; inset: 0; z-index: 10; cursor: pointer; }
+.palette { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; max-width: 420px; }
+.palette button { padding: 2px; border-radius: 5px; background: #a9a59d; border: 2px solid transparent; }
+.palette button.on { border-color: #fff; background: var(--green); }
+.palette .trash { grid-column: 7; grid-row: 1 / span 2; background: var(--panel-3); color: var(--text-2); display: grid; place-items: center; }
+.palette .trash.on { background: #fa412d; color: #fff; }
+.palette .trash svg { width: 26px; height: 26px; }
+.castle-rights > div:last-child { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px; }
+.castle-rights label { display: flex; align-items: center; gap: 6px; padding: 4px 0; color: var(--text-2); }
+/* telefoon: balken weg of smaller, zodat het oordeel over de zet onder het bord meteen in beeld staat */
+@media (max-width: 600px) {
+  body:has(.live) .topbar .brand, .live .panel-head, .live .coach .face { display: none; }
+  .live .player-bar { height: 26px; }
+  .live .player-bar .avatar { width: 24px; height: 24px; }
+  .live .player-bar .clock.turn { padding: 2px 8px; }
+  .live .panel-body { padding-top: 8px; }
+  .live .coach .bubble { padding: 8px 12px; }
+  .live .coach .bubble::before { display: none; }
+}

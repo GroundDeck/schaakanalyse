@@ -4,6 +4,7 @@ Analyse van je **afgelopen** chess.com-partijen, zoals Game Review, maar gratis 
 
 - **Analyse per zet:** Stockfish 19 (lite, WASM) draait in je eigen browser. Elke zet krijgt een beoordeling (Briljant … Blunder) met uitleg, voor jou én voor je tegenstander.
 - **Goede zetten per stelling** met de reden erbij; beweeg erover om ze op het bord te zien.
+- **Live bord:** kijk je mee bij twee anderen aan een echt bord? Speel hun zetten na en zie per zet de beoordeling. Je kunt het bord draaien, de beste volgende zet aan- of uitzetten, en halverwege instappen: zet de stelling goed, dan telt alleen wat daarna komt.
 - **Probeer opnieuw / speel vanaf hier** tegen de computer op het niveau van je tegenstander.
 - **Automatisch analyseren:** staat de app open, dan worden nieuwe afgelopen partijen vanzelf geanalyseerd. Met **Alle X analyseren** werk je je recente partijen in één keer bij. Per partij: **Opnieuw analyseren** of je kant wijzigen.
 - **Training:** basisoefeningen met zo min mogelijk stukken (mat in 1, trapjesmat, mat met dame/toren, pion naar de overkant) en oefeningen uit je eigen partijen (mat zien, gratis stukken, blundercheck, gewonnen stelling afmaken). De app wijst aan wat je het meest helpt.
@@ -30,7 +31,7 @@ Je analyses en voortgang staan in je eigen browser. Ander apparaat of andere bro
 
 ## Fair play
 
-Alleen **afgelopen** partijen: de app haalt partijen op uit de openbare archieven (chess.com Public API, `api.chess.com/pub/...`). Lopende partijen staan daar niet in, dus engine-hulp tijdens een partij kan niet. Geen andere chess.com-endpoints, geen nagebootste browser-identiteit.
+Van chess.com alleen **afgelopen** partijen: de app haalt partijen op uit de openbare archieven (chess.com Public API, `api.chess.com/pub/...`). Lopende partijen staan daar niet in, dus engine-hulp tijdens je eigen online partij krijg je hier niet. Het live bord is bedoeld om mee te kijken bij anderen; help de spelers niet tijdens hun partij. Geen andere chess.com-endpoints, geen nagebootste browser-identiteit.
 
 ## Hoe updates werken
 
@@ -51,7 +52,7 @@ Zips lokaal maken: `powershell -File scripts/pack.ps1` → `dist/`.
 
 | Map | Inhoud |
 |---|---|
-| `index.html`, `js/`, `css/` | De app (review, training, openingen, inzichten) |
+| `index.html`, `js/`, `css/` | De app (review, live bord, training, openingen, inzichten) |
 | `lib/` | Logica zonder DOM (werkt ook in Node): beoordeling, uitleg, training, openingen, geluid, bot |
 | `extension/` | Hulpextensie (opent de online app) + het contentscript voor chess.com |
 | `ext/` | Achtergrondscript van de volledige extensie |

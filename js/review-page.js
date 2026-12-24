@@ -18,15 +18,13 @@ import { $, $$, h, esc as escRaw, fmtClock, evalWords, evClass, figText, sanWord
 import * as store from './store.js';
 import { createEngine, borrowEngines, returnEngines, poolSize, LiveAnalyser } from './engine-web.js';
 import { playSound, playMove, soundEnabled } from './sound.js';
+import { PREVIEW_BLUE, BRUSHES, EVALBAR_HTML, uciMove, arrow, squarePos, clsBadge, paintEvalBar, gameOverText, hexA } from './board-ui.js';
 
 const esc = s => escRaw(figText(s));
-const PREVIEW_BLUE = '#5c8bb0';
 const CELEBRATE_MS = 1900; // duur van de animatie bij Briljant/Geweldig/Lastig (gelijk aan css/app.css)
 const PER_POSITION_MS = 2500; // tijdslimiet per stelling bij een volledige partij-analyse
 const PRACTICE_EVENT = 'Oefenpartij tegen de computer';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const uciMove = u => ({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
-const arrow = (u, brush) => ({ orig: u.slice(0, 2), dest: u.slice(2, 4), brush });
 
 // Zetten in uitlegteksten herkennen: "19... Nxe4", "Nxe4", "O-O", "exd5", "e8=Q+" …
 const SAN_RE = /(?<![\w.])(?:(\d+)(\.\.\.|\.)\s?)?(O-O-O|O-O|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8](?:=[QRBN])?|[a-h][1-8](?:=[QRBN])?)([+#]?)(?![\w-])/g;
@@ -202,7 +200,7 @@ class ReviewView {
         <div class="board-col">
           <div class="player-bar" id="pb-top"></div>
           <div class="board-wrap">
-            <div class="evalbar" id="evalbar" title="Wie staat er beter? Hoe meer wit, hoe beter wit staat. Midden = gelijk. Het getal is het voordeel in pionnen."><div class="fill"></div><span class="num top"></span><span class="num bottom"></span></div>
+            ${EVALBAR_HTML}
             <div class="board-holder" id="bholder"><div class="cg-wrap" id="board"></div><div class="overlay" id="overlay"></div></div>
           </div>
           <div class="player-bar" id="pb-bottom"></div>
@@ -268,12 +266,7 @@ class ReviewView {
       premovable: { enabled: false },
       drawable: {
         enabled: true, visible: true,
-        brushes: {
-          best: { key: 'bst', color: '#96bc4b', opacity: 0.9, lineWidth: 12 },
-          alt: { key: 'alt', color: PREVIEW_BLUE, opacity: 0.9, lineWidth: 12 },
-          bad: { key: 'bad', color: '#fa412d', opacity: 0.7, lineWidth: 10 },
-          tactic: { key: 'tac', color: '#ffaa00', opacity: 0.8, lineWidth: 12 },
-        },
+        brushes: BRUSHES,
       },
     });
     attachArrows(this.cg);
@@ -443,45 +436,9 @@ class ReviewView {
     ov.append(b);
   }
 
-  sqPos(sq) {
-    const f = sq.charCodeAt(0) - 97;
-    const r = parseInt(sq[1], 10);
-    const white = this.orientation === 'white';
-    return { col: white ? f : 7 - f, row: white ? 8 - r : r - 1 };
-  }
-
-  badge(cls, sq) {
-    const { col, row } = this.sqPos(sq);
-    const b = h(`<div class="badge">${clsIcon(cls, 40)}</div>`);
-    b.style.left = `${(col + 1) * 12.5}%`;
-    b.style.top = `${row * 12.5}%`;
-    return b;
-  }
-
-  setEvalBar(ev) {
-    const bar = $('#evalbar', this.root);
-    const top = $('.num.top', bar);
-    const bottom = $('.num.bottom', bar);
-    bar.classList.toggle('off', !ev);
-    if (!ev) {
-      $('.fill', bar).style.height = '50%';
-      top.textContent = '';
-      bottom.textContent = '';
-      return;
-    }
-    const wp = winPct(ev);
-    const flipped = this.orientation === 'black';
-    bar.classList.toggle('flipped', flipped);
-    $('.fill', bar).style.height = `${Math.max(2, Math.min(98, wp))}%`;
-    const txt = fmtEval(ev).replace('+', '').replace('-M', 'M').replace(/^-/, '');
-    const whiteAhead = wp >= 50;
-    // het getal staat aan de kant van wie voor staat
-    const showBottom = whiteAhead !== flipped;
-    top.textContent = showBottom ? '' : txt;
-    bottom.textContent = showBottom ? txt : '';
-    bottom.style.color = whiteAhead ? '#403d39' : '#fff';
-    top.style.color = whiteAhead ? '#403d39' : '#fff';
-  }
+  sqPos(sq) { return squarePos(sq, this.orientation); }
+  badge(cls, sq) { return clsBadge(cls, sq, this.orientation); }
+  setEvalBar(ev) { paintEvalBar($('#evalbar', this.root), ev, this.orientation); }
 
   currentEval() {
     if (this.play) return this.play.showEval ? this.play.ev : null;
@@ -1489,14 +1446,6 @@ function phaseCls(acc) {
   return 'blunder';
 }
 
-function gameOverText(chess) {
-  if (chess.isCheckmate()) return 'Schaakmat!';
-  if (chess.isStalemate()) return 'Pat: remise. De speler aan zet kan niets doen, maar staat niet schaak.';
-  if (chess.isInsufficientMaterial()) return 'Remise: te weinig materiaal om mat te geven.';
-  if (chess.isThreefoldRepetition()) return 'Remise door herhaling van zetten.';
-  return null;
-}
-
 function playOverText(chess, userColor) {
   if (chess.isCheckmate()) return chess.turn() === userColor ? 'Schaakmat: de computer wint.' : 'Schaakmat: jij wint! Goed gedaan.';
   if (chess.isStalemate()) return 'Pat: remise. De speler aan zet kan geen zet doen, maar staat niet schaak.';
@@ -1504,11 +1453,6 @@ function playOverText(chess, userColor) {
   if (chess.isThreefoldRepetition()) return 'Remise door herhaling van zetten.';
   if (chess.isDraw()) return 'Remise (50 zetten zonder slaan of pionzet).';
   return null;
-}
-
-function hexA(hex, a) {
-  const n = parseInt(hex.slice(1), 16);
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 }
 
 export { PIECE_NAME };
