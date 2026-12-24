@@ -9,7 +9,7 @@ export const IS_SERVER = !IS_EXTENSION && location.protocol.startsWith('http') &
 export const IS_WEB = !IS_EXTENSION && !IS_SERVER && location.protocol.startsWith('http');
 
 // ---------- instellingen ----------
-const DEFAULTS = { user: '', depth: 14, showBest: true, liveBest: false, intercept: true, sound: true, training: null, autoAnalyse: true, autoSince: null, autoMax: 0, notation: 'both', board: 'green', pieces: 'modern' };
+const DEFAULTS = { user: '', depth: 14, showBest: true, liveBest: false, camOverlay: true, camCorners: null, intercept: true, sound: true, training: null, autoAnalyse: true, autoSince: null, autoMax: 0, notation: 'both', board: 'green', pieces: 'modern' };
 export function setting(key) {
   const v = localStorage.getItem('sa.' + key);
   return v === null ? DEFAULTS[key] : JSON.parse(v);
