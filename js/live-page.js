@@ -14,6 +14,7 @@ import * as aa from './auto-analyse.js';
 import { info } from './glossary.js';
 import { clsIcon, ICON } from './icons.js';
 import { $, $$, h, esc as escRaw, evalWords, evClass, figText, sanWords } from './util.js';
+import { LiveCamera } from './live-camera.js';
 import * as store from './store.js';
 import { playMove, playSound } from './sound.js';
 
@@ -52,8 +53,9 @@ export function cleanupLive() {
 }
 
 // De partij blijft bewaard (telefoon op slot, pagina herladen). positions: stelling (FEN) -> engine-lijnen.
+// mode: 'watch' = meekijken met analyse; 'play' = zelf spelen, de analyse blijft verborgen tot na afloop.
 function load() {
-  const empty = { startFen: START_FEN, ucis: [], skip: 0, orientation: 'white', positions: {} };
+  const empty = { startFen: START_FEN, ucis: [], skip: 0, orientation: 'white', mode: 'watch', positions: {} };
   try {
     const s = { ...empty, ...JSON.parse(localStorage.getItem(KEY)) };
     buildGame(s.startFen, s.ucis.map(uciMove)); // onleesbaar? dan opnieuw beginnen
@@ -92,6 +94,7 @@ class LiveView {
     window.removeEventListener('keydown', this.onKey);
     clearTimeout(this.partialT);
     this.closePromotion();
+    this.cam?.destroy();
     this.enginesP.then(() => returnEngines({ stop: true }), () => {});
     aa.resume();
     this.cg.destroy();
@@ -109,6 +112,7 @@ class LiveView {
         </div>
         <aside class="panel">
           <div class="panel-head">${ICON.eye} Live bord</div>
+          <div id="cam"></div>
           <div class="panel-body" id="pbody"></div>
           <div class="panel-nav">
             <button class="btn" data-nav="prev" title="Vorige zet (←)">${ICON.prev}</button>
@@ -158,6 +162,13 @@ class LiveView {
   over(i, game = this.game) {
     const st = game.states[i];
     return st.checkmate || st.stalemate || st.insufficient || st.threefold;
+  }
+  get playing() { return this.s.mode === 'play'; }
+  setMode(mode) {
+    this.s.mode = mode;
+    this.save();
+    this.update();
+    this.pump();
   }
   ready(i) { return this.over(i) || !!this.s.positions[fenAt(this.game, i)]; }
   // De beoordeelde zet nummer `ply`, of null als hij niet meetelt of nog niet is uitgerekend
@@ -225,6 +236,7 @@ class LiveView {
     }
     if (this.setup) return;
     if (what === 'best') {
+      if (this.playing) return;
       this.showBest = !this.showBest;
       store.setSetting('liveBest', this.showBest);
       return this.update();
@@ -272,7 +284,7 @@ class LiveView {
   // ---------- engine ----------
   // Eerst de stelling op het bord en die ervoor (samen de beoordeling van de zet), dan de rest, nieuwste eerst.
   wanted() {
-    if (this.setup) return [];
+    if (this.setup || this.playing) return [];
     const order = [this.view, this.view - 1];
     for (let i = this.s.ucis.length; i >= this.s.skip; i--) order.push(i);
     return [...new Set(order)].filter(i => i >= 0 && !this.ready(i) && (i === this.view || i >= this.s.skip)).map(i => fenAt(this.game, i));
@@ -334,7 +346,8 @@ class LiveView {
   refresh() {
     this.drawMarks();
     this.playerBars();
-    paintEvalBar($('#evalbar', this.root), this.setup ? null : this.viewEval(), this.s.orientation);
+    paintEvalBar($('#evalbar', this.root), this.setup || this.playing ? null : this.viewEval(), this.s.orientation);
+    $('.review', this.root).classList.toggle('playing', this.playing);
     const best = $('.nav-best', this.root);
     best.classList.toggle('active', this.showBest);
     best.setAttribute('aria-checked', this.showBest);
@@ -367,7 +380,7 @@ class LiveView {
     ov.innerHTML = '';
     const holder = $('#bholder', this.root);
     if (this.setup) { this.cg.setAutoShapes([]); return; }
-    const m = this.judged(this.view);
+    const m = this.playing ? null : this.judged(this.view);
     holder.style.setProperty('--lm', m ? hexA(CLS[m.cls].color, 0.55) : 'rgba(255, 255, 51, 0.45)');
     const shapes = [];
     if (m) {
@@ -375,7 +388,7 @@ class LiveView {
       const mv = this.game.moves[this.view - 1];
       try { shapes.push(...tacticArrows(mv.fenBefore, mv.uci).map(a => ({ ...a, brush: 'tactic' }))); } catch (e) { console.warn('tactiekpijlen', e); }
     }
-    const best = this.showBest && !this.over(this.view) && this.viewLines()[0];
+    const best = this.showBest && !this.playing && !this.over(this.view) && this.viewLines()[0];
     if (best) shapes.push(arrow(best.uci, 'best'));
     this.cg.setAutoShapes(shapes);
   }
@@ -384,7 +397,7 @@ class LiveView {
     const fen = this.setup ? this.setupFen() : this.viewFen();
     const mat = material(fen);
     const turn = fen.split(' ')[1];
-    let all = !this.setup && this.scored.moves.length > 0;
+    let all = !this.setup && !this.playing && this.scored.moves.length > 0;
     for (let i = this.s.skip; all && i <= this.s.ucis.length; i++) all = this.ready(i);
     const bar = c => {
       const diff = c === 'w' ? mat.w - mat.b : mat.b - mat.w;
@@ -417,7 +430,7 @@ class LiveView {
     if (this.engineError) body.append(h(`<div class="err">De engine start niet: ${escRaw(this.engineError)}. Herlaad de pagina.</div>`));
     if (this.pending) this.renderPending(body);
     else this.renderMove(body);
-    if (this.showBest && !this.over(this.view)) this.renderBest(body);
+    if (this.showBest && !this.playing && !this.over(this.view)) this.renderBest(body);
     if (this.s.ucis.length) this.renderMoves(body, listScroll);
     this.renderTools(body);
     body.scrollTop = scroll;
@@ -441,6 +454,7 @@ class LiveView {
     const ev = this.viewEval();
     const evHtml = ev ? `<span class="ev ${evClass(ev)}" title="${escRaw(evalWords(ev))}">${esc(fmtEval(ev))}</span>${info('eval')}` : '<span class="ev white">…</span>';
     const words = ev ? `<div class="words">${esc(evalWords(ev))}</div>` : '';
+    if (this.playing) return this.renderPlaying(body, mv, over);
     if (!mv) {
       const own = this.s.startFen !== START_FEN;
       const turn = this.s.startFen.split(' ')[1] === 'w' ? 'wit' : 'zwart';
@@ -497,7 +511,7 @@ class LiveView {
     if (ms[0].color === 'b') el.append(h(`<div class="no">${ms[0].moveNo}.</div>`), h('<div class="mv"></div>'));
     for (const m of ms) {
       if (m.color === 'w') el.append(h(`<div class="no">${m.moveNo}.</div>`));
-      const j = this.judged(m.ply);
+      const j = this.playing ? null : this.judged(m.ply);
       const off = m.ply <= this.s.skip;
       const cell = h(`<div class="mv ${m.ply === this.view ? 'cur' : ''} ${off ? 'off' : ''}" title="${escRaw(sanWords(m.san))}${off ? ' (telt niet mee)' : j ? ` (${CLS[j.cls].label})` : ''}">${j ? clsIcon(j.cls, 15) : ''}${esc(m.san)}</div>`);
       cell.addEventListener('click', () => this.goTo(m.ply));
@@ -519,6 +533,10 @@ class LiveView {
       ]));
       return;
     }
+    body.append(this.buttons([
+      !this.cam && [`${ICON.camera} Camera leest mee (proef)`, () => this.openCamera()],
+      [this.playing ? `${ICON.eye} Kijkermodus: analyse aan` : `${ICON.bot} Spelermodus: analyse uit`, () => this.setMode(this.playing ? 'watch' : 'play')],
+    ]));
     if (n || this.s.startFen !== START_FEN) {
       body.append(this.buttons([
         n && this.view === n && [`${ICON.prev} Zet terug`, () => this.undo()],
@@ -526,10 +544,43 @@ class LiveView {
         this.s.skip > 0 && ['Alle zetten meetellen', () => { this.s.skip = 0; this.changed(); }],
         ['Stukken goed zetten', () => this.startSetup()],
         ['Nieuwe partij', () => { if (n) { this.askNew = true; this.renderPanel(); } else this.startFrom(START_FEN); }],
-        this.scored.moves.length > 1 && [`${ICON.star} Volledige analyse`, () => this.openReview()],
+        this.scored.moves.length > 1 && !this.playing && [`${ICON.star} Volledige analyse`, () => this.openReview()],
       ]));
     }
-    body.append(h('<p class="muted small">Bedoeld om mee te kijken bij anderen. Verklap de spelers niets zolang ze bezig zijn.</p>'));
+    if (!this.playing) body.append(h('<p class="muted small">Bedoeld om mee te kijken bij anderen. Verklap de spelers niets zolang ze bezig zijn.</p>'));
+  }
+
+  // Spelermodus: alleen de laatste zet, geen oordeel. Na afloop komt de analyse.
+  renderPlaying(body, mv, over) {
+    const turn = NAME[this.viewFen().split(' ')[1]];
+    const done = over || this.over(this.s.ucis.length);
+    body.append(this.coach(`<div class="head">${mv ? `${esc(`${mv.moveNo}${mv.color === 'w' ? '.' : '...'} ${mv.san}`)}` : 'Klaar om te spelen'}</div><div>${over ? `<b>${esc(over)}</b> ` : `${turn} is aan zet. `}${done ? 'Bekijk nu hoe jullie speelden.' : 'De analyse blijft verborgen tot na de partij.'}</div>`));
+    if (this.s.ucis.length) body.append(this.buttons([[`${ICON.star} Partij afgelopen: toon de analyse`, () => this.setMode('watch'), done ? 'btn-go btn-green' : '']]));
+  }
+
+  // ---------- camera ----------
+  openCamera() {
+    const last = () => this.s.ucis.length;
+    const latest = () => { this.pending = null; this.view = last(); };
+    this.cam = new LiveCamera($('#cam', this.root), {
+      position: () => ({
+        fen: fenAt(this.game, last()), prevFen: last() ? fenAt(this.game, last() - 1) : null, lastUci: this.s.ucis.at(-1),
+        over: this.over(last()), busy: !!this.setup || !!this.promo,
+      }),
+      addMoves: (ucis, replace) => {
+        latest();
+        if (replace) { this.s.ucis.pop(); this.s.skip = Math.min(this.s.skip, last()); }
+        this.s.ucis.push(...ucis);
+        latest();
+        this.changed();
+        playMove(this.game.moves.at(-1).san);
+      },
+      undo: () => { latest(); this.undo(); },
+      orientation: () => this.s.orientation,
+      closed: () => { this.cam.destroy(); this.cam = null; this.renderPanel(); },
+    });
+    this.renderPanel();
+    $('#cam', this.root).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
   // De partij als PGN naar de gewone analysepagina (grafiek, nauwkeurigheid, belangrijke momenten)

@@ -629,3 +629,24 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
   .live .coach .bubble { padding: 8px 12px; }
   .live .coach .bubble::before { display: none; }
 }
+.live.playing .evalbar { visibility: hidden; }
+.live.playing .nav-best { display: none; }
+
+/* ---------- live bord: camera ---------- */
+.cam { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: var(--panel-2); }
+.cam-view { position: relative; align-self: center; width: min(100%, var(--cam-h, 60vh) * var(--ratio, 1.333)); aspect-ratio: 4 / 3; background: #000; border-radius: 5px; overflow: hidden; }
+/* naast het bord (breed scherm) moet er ruimte blijven voor de zetten */
+@media (min-width: 901px) { .cam { --cam-h: 36vh; } }
+.cam-view video, .cam-view canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; }
+.cam-view canvas { pointer-events: none; }
+.cam-handles { position: absolute; inset: 0; }
+.cam-handle { position: absolute; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; border: 2px solid #ffaa00; background: #ffaa0022; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.cam-handle::before, .cam-handle::after { content: ""; position: absolute; background: #ffaa00; }
+.cam-handle::before { left: 50%; top: 18px; bottom: 18px; width: 1px; }
+.cam-handle::after { top: 50%; left: 18px; right: 18px; height: 1px; }
+.cam-handle span { position: absolute; left: 50%; top: -8px; transform: translate(-50%, -50%); background: #ffaa00; color: #222; font-weight: 800; font-size: 12px; padding: 0 6px; border-radius: 8px; }
+.cam-status { min-height: 1.4em; color: var(--text-2); font-size: 13.5px; }
+.cam-status.ok { color: #c9f39b; }
+.cam-status.warn { color: #ffe39a; }
+.cam-bar { display: flex; flex-wrap: wrap; gap: 6px; }
+.cam-bar .btn { flex: 1 1 auto; }
