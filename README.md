@@ -5,6 +5,7 @@ Analyse van je **afgelopen** chess.com-partijen, zoals Game Review, maar gratis 
 - **Analyse per zet:** Stockfish 19 (lite, WASM) draait in je eigen browser. Elke zet krijgt een beoordeling (Briljant … Blunder) met uitleg, voor jou én voor je tegenstander.
 - **Goede zetten per stelling** met de reden erbij; beweeg erover om ze op het bord te zien.
 - **Live bord:** kijk je mee bij twee anderen aan een echt bord? Speel hun zetten na en zie per zet de beoordeling. Je kunt het bord draaien, de beste volgende zet aan- of uitzetten, en halverwege instappen: zet de stelling goed, dan telt alleen wat daarna komt.
+- **Partijen aan het bord bewaren:** vul de namen in en je vindt elke live partij later terug om verder te gaan of te analyseren. In de spelermodus kan er een schaakklok mee, die vanzelf wisselt na een zet.
 - **Camera leest mee (proef):** richt je telefoon schuin van boven op een echt bord en de app zoekt het bord en leest de zetten zelf af. Uit de hand mag: de overlay beweegt met het bord mee, zodat je ziet of alles goed gevolgd wordt. Velden waar iets anders staat dan in de app worden rood. In de *spelermodus* blijft de analyse verborgen tot na de partij.
 - **Probeer opnieuw / speel vanaf hier** tegen de computer op het niveau van je tegenstander.
 - **Automatisch analyseren:** staat de app open, dan worden nieuwe afgelopen partijen vanzelf geanalyseerd. Met **Alle X analyseren** werk je je recente partijen in één keer bij. Per partij: **Opnieuw analyseren** of je kant wijzigen.

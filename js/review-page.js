@@ -16,6 +16,7 @@ import { BOT_LEVELS, levelById, levelForRating, pickBotMove } from '../lib/bot.j
 import { clsIcon, CLS_HELP, ICON } from './icons.js';
 import { $, $$, h, esc as escRaw, fmtClock, evalWords, evClass, figText, sanWords } from './util.js';
 import * as store from './store.js';
+import { gameOfReview } from './live-store.js';
 import { createEngine, borrowEngines, returnEngines, poolSize, LiveAnalyser } from './engine-web.js';
 import { playSound, playMove, soundEnabled } from './sound.js';
 import { PREVIEW_BLUE, BRUSHES, EVALBAR_HTML, uciMove, arrow, squarePos, clsBadge, paintEvalBar, gameOverText, hexA } from './board-ui.js';
@@ -40,6 +41,8 @@ const PHASE_NL = { opening: 'Opening', middlegame: 'Middenspel', endgame: 'Einds
 const GOODISH = ['brilliant', 'great', 'tricky', 'best', 'excellent', 'good', 'book', 'forced'];
 
 let activeView = null;
+// Komt deze analyse van het live bord? Dan een knop om daar verder te gaan.
+const liveBack = id => { const g = gameOfReview(id); return g ? `<a class="btn btn-small live-back" href="#/live?partij=${g.id}">${ICON.back} Terug naar het live bord</a>` : ''; };
 const sessionAnalyses = new Map(); // oefenpartijen: alleen voor deze sessie, niet in je statistieken
 
 // opts.record = dit record (opnieuw) analyseren, ook als er al een analyse is ("Opnieuw analyseren")
@@ -48,7 +51,7 @@ export async function renderReview(root, id, params, opts = {}) {
   activeView = null;
   root.innerHTML = '';
   const shell = h(`<div class="review"><div class="board-col"><div class="player-bar"></div><div class="board-wrap"><div class="evalbar"><div class="fill" style="height:50%"></div></div><div class="board-holder"><div class="cg-wrap" id="board"></div></div></div><div class="player-bar"></div></div>
-    <aside class="panel"><div class="panel-head">${ICON.star} Partij-analyse</div><div class="panel-body" id="pbody"><div class="big-msg"><h2>Partij laden…</h2></div></div></aside></div>`);
+    <aside class="panel"><div class="panel-head">${ICON.star} Partij-analyse</div>${liveBack(id)}<div class="panel-body" id="pbody"><div class="big-msg"><h2>Partij laden…</h2></div></div></aside></div>`);
   root.append(shell);
   Chessground($('#board'), { viewOnly: true, coordinates: true });
   const body = $('#pbody');
@@ -207,6 +210,7 @@ class ReviewView {
         </div>
         <aside class="panel">
           <div class="panel-head"><button class="head-btn left back-btn hidden" id="to-summary" title="Terug naar het overzicht met de belangrijke momenten (O)">${ICON.back}<span>Overzicht</span></button>${ICON.star} Partij-analyse<button class="head-btn" id="snd" title="Geluid aan/uit">${soundEnabled() ? ICON.sound : ICON.mute}</button></div>
+          ${liveBack(this.a.id)}
           <div class="panel-body" id="pbody"></div>
           <div class="panel-dock hidden" id="pdock"></div>
           <div class="panel-nav">
