@@ -1,0 +1,643 @@
+// Live bord: de zetten van een partij aan een echt bord naspelen en per zet de analyse zien.
+// Halverwege instappen kan op twee manieren: de stukken goed zetten, of de eerste zetten naspelen en "Tel vanaf hier".
+import { Chessground } from '../vendor/chessground.js';
+import { Chess } from '../vendor/chess.js';
+import { attachArrows } from './arrows.js';
+import { tacticArrows } from '../lib/tactics.js';
+import { buildGame, material, pvToSan, START_FEN } from '../lib/game.js';
+import { reviewGame, CLS, fenAt, fmtEval, lineEval, positionEval } from '../lib/review.js';
+import { explainCandidate, candidateClass } from '../lib/explain-move.js';
+import { setupFen, setupProblem, castlingPossible } from '../lib/setup.js';
+import { BRUSHES, EVALBAR_HTML, uciMove, arrow, squarePos, clsBadge, paintEvalBar, gameOverText, hexA } from './board-ui.js';
+import { borrowEngines, returnEngines, poolSize } from './engine-web.js';
+import * as aa from './auto-analyse.js';
+import { info } from './glossary.js';
+import { clsIcon, ICON } from './icons.js';
+import { $, $$, h, esc as escRaw, evalWords, evClass, figText, sanWords } from './util.js';
+import * as store from './store.js';
+import { playMove, playSound } from './sound.js';
+
+const esc = s => escRaw(figText(s));
+const KEY = 'sa.live';
+const LINES = 3; // zoveel goede zetten per stelling
+const MOVETIME_MS = 2500; // tijdslimiet per stelling, zodat je ook op een telefoon snel antwoord hebt
+const EVENT = 'Live bord';
+const NAME = { w: 'Wit', b: 'Zwart' };
+const ROLES = [['k', 'king', 'Koning'], ['q', 'queen', 'Dame'], ['r', 'rook', 'Toren'], ['b', 'bishop', 'Loper'], ['n', 'knight', 'Paard'], ['p', 'pawn', 'Pion']];
+const CASTLE_LABEL = { K: 'Wit kort', Q: 'Wit lang', k: 'Zwart kort', q: 'Zwart lang' };
+const TRASH = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4zM6 9h12l-1 12H7z"/></svg>';
+// Hetzelfde plaatje als op het bord, in elke stukkenset
+const pieceImg = (role, c) => `<span class="cg-wrap piece-box"><piece class="${role} ${c === 'w' ? 'white' : 'black'}"></piece></span>`;
+
+let active = null;
+// #/live?fen=… opent het bord meteen met die stelling
+export async function renderLive(root, params) {
+  cleanupLive();
+  root.innerHTML = '';
+  const openings = await store.openings().catch(() => null);
+  if (!location.hash.startsWith('#/live')) return; // intussen al naar een andere pagina
+  cleanupLive();
+  const fen = params?.get('fen');
+  if (fen) history.replaceState(null, '', '#/live'); // herladen mag de ingevoerde zetten niet wissen
+  active = new LiveView(root, openings);
+  if (fen) {
+    const [board, turn = 'w', castling = '-'] = fen.split(' ');
+    const full = setupFen(board, turn, [...castling]);
+    if (!setupProblem(full)) active.startFrom(full);
+  }
+}
+export function cleanupLive() {
+  active?.destroy();
+  active = null;
+}
+
+// De partij blijft bewaard (telefoon op slot, pagina herladen). positions: stelling (FEN) -> engine-lijnen.
+function load() {
+  const empty = { startFen: START_FEN, ucis: [], skip: 0, orientation: 'white', positions: {} };
+  try {
+    const s = { ...empty, ...JSON.parse(localStorage.getItem(KEY)) };
+    buildGame(s.startFen, s.ucis.map(uciMove)); // onleesbaar? dan opnieuw beginnen
+    return s;
+  } catch { return empty; }
+}
+
+class LiveView {
+  constructor(root, openings) {
+    this.root = root;
+    this.openings = openings;
+    this.s = load();
+    this.view = this.s.ucis.length; // de stelling op het bord: na zoveel zetten
+    this.showBest = store.setting('liveBest');
+    this.setup = null; // stukken aan het goed zetten
+    this.pending = null; // een andere zet op een eerder moment: eerst vragen
+    this.askNew = false;
+    this.partial = null; // tussenstand van de engine voor de stelling op het bord
+    this.jobs = new Map(); // engine -> { fen, aborted }
+    this.engines = [];
+    this.layout();
+    this.rebuild();
+    this.onKey = e => this.key(e);
+    window.addEventListener('keydown', this.onKey);
+    aa.pause(); // achtergrond-analyse even stil, zodat het live bord alle rekenkracht krijgt
+    this.enginesP = borrowEngines(Math.min(2, poolSize()));
+    this.enginesP.then(list => { if (!this.dead) { this.engines = list; this.pump(); } }, e => {
+      this.engineError = e?.message || 'onbekende fout';
+      if (!this.dead) this.renderPanel();
+    });
+    this.update();
+  }
+
+  destroy() {
+    this.dead = true;
+    window.removeEventListener('keydown', this.onKey);
+    clearTimeout(this.partialT);
+    this.closePromotion();
+    this.enginesP.then(() => returnEngines({ stop: true }), () => {});
+    aa.resume();
+    this.cg.destroy();
+  }
+
+  layout() {
+    this.root.innerHTML = `
+      <div class="review live">
+        <div class="board-col">
+          <div class="player-bar" id="pb-top"></div>
+          <div class="board-wrap">${EVALBAR_HTML}
+            <div class="board-holder" id="bholder"><div class="cg-wrap" id="board"></div><div class="overlay" id="overlay"></div></div>
+          </div>
+          <div class="player-bar" id="pb-bottom"></div>
+        </div>
+        <aside class="panel">
+          <div class="panel-head">${ICON.eye} Live bord</div>
+          <div class="panel-body" id="pbody"></div>
+          <div class="panel-nav">
+            <button class="btn" data-nav="prev" title="Vorige zet (←)">${ICON.prev}</button>
+            <button class="btn" data-nav="next" title="Volgende zet (→)">${ICON.next}</button>
+            <button class="btn" data-nav="last" title="Laatste zet (End)">${ICON.last}</button>
+            <button class="btn nav-best" data-nav="best" role="switch" title="Beste volgende zet tonen of verbergen (B)">${ICON.bulb}<span>Beste zet</span></button>
+            <button class="btn" data-nav="flip" title="Bord draaien (F)">${ICON.flip}</button>
+          </div>
+        </aside>
+      </div>`;
+    $$('[data-nav]', this.root).forEach(b => b.addEventListener('click', () => this.nav(b.dataset.nav)));
+    $('#pbody', this.root).addEventListener('click', e => { if (e.target.closest('.spoiler')) this.nav('best'); });
+    this.cg = Chessground($('#board', this.root), {
+      orientation: this.s.orientation,
+      coordinates: true,
+      ranksPosition: 'left',
+      autoCastle: false,
+      animation: { enabled: true, duration: 200 },
+      highlight: { lastMove: true, check: true },
+      movable: { free: false, color: 'both', showDests: true, events: { after: (o, d) => this.onUserMove(o, d) } },
+      draggable: { showGhost: true },
+      premovable: { enabled: false },
+      drawable: { enabled: true, visible: true, brushes: BRUSHES },
+      events: { change: () => { if (this.setup) this.renderPanel(); } },
+    });
+    attachArrows(this.cg);
+  }
+
+  // ---------- partij ----------
+  // Na elke verandering van de zetten: partij opnieuw opbouwen. `scored` = alleen de zetten die meetellen.
+  rebuild() {
+    const list = this.s.ucis.map(uciMove);
+    this.game = buildGame(this.s.startFen, list);
+    this.scored = this.s.skip ? buildGame(fenAt(this.game, this.s.skip), list.slice(this.s.skip)) : this.game;
+    this.save();
+    this.judge();
+  }
+  save() {
+    const keep = new Set(this.game.states.map((_, i) => fenAt(this.game, i)));
+    for (const fen of Object.keys(this.s.positions)) if (!keep.has(fen)) delete this.s.positions[fen];
+    try { localStorage.setItem(KEY, JSON.stringify(this.s)); } catch (e) { console.warn('Live partij bewaren', e); }
+  }
+  judge() {
+    const positions = this.scored.states.map((_, i) => this.s.positions[fenAt(this.scored, i)]);
+    this.rev = reviewGame(this.scored, positions, { openings: this.openings, neutral: true });
+  }
+  over(i, game = this.game) {
+    const st = game.states[i];
+    return st.checkmate || st.stalemate || st.insufficient || st.threefold;
+  }
+  ready(i) { return this.over(i) || !!this.s.positions[fenAt(this.game, i)]; }
+  // De beoordeelde zet nummer `ply`, of null als hij niet meetelt of nog niet is uitgerekend
+  judged(ply) { return ply > this.s.skip && this.ready(ply - 1) && this.ready(ply) ? this.rev.moves[ply - 1 - this.s.skip] : null; }
+  viewFen() { return fenAt(this.game, this.view); }
+  viewLines() {
+    const fen = this.viewFen();
+    return this.s.positions[fen]?.lines || (this.partial?.fen === fen ? this.partial.lines : []);
+  }
+  viewEval() {
+    if (this.over(this.view)) return positionEval(this.game, [], this.view);
+    const l = this.viewLines()[0];
+    return l ? lineEval(l) : null;
+  }
+
+  addMove(uci) {
+    const n = this.s.ucis.length;
+    if (this.view < n && this.s.ucis[this.view] === uci) return this.goTo(this.view + 1);
+    if (this.view < n) { this.pending = uci; return this.update(); }
+    this.s.ucis.push(uci);
+    this.view = n + 1;
+    this.changed();
+    playMove(this.game.moves[n].san);
+  }
+  replaceFrom(uci) {
+    this.s.ucis = this.s.ucis.slice(0, this.view);
+    this.s.skip = Math.min(this.s.skip, this.view);
+    this.pending = null;
+    this.addMove(uci);
+  }
+  undo() {
+    if (!this.s.ucis.length) return;
+    this.s.ucis.pop();
+    this.view = this.s.ucis.length;
+    this.s.skip = Math.min(this.s.skip, this.view);
+    this.changed();
+    playSound('move');
+  }
+  changed() {
+    this.pending = null;
+    this.askNew = false;
+    this.rebuild();
+    this.update();
+    this.pump();
+  }
+  startFrom(fen) {
+    this.s = { ...this.s, startFen: fen, ucis: [], skip: 0, positions: {} };
+    this.view = 0;
+    this.changed();
+  }
+
+  // ---------- bediening ----------
+  key(e) {
+    if (e.target.closest?.('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
+    const what = { ArrowLeft: 'prev', ArrowRight: 'next', Home: 'first', End: 'last', f: 'flip', F: 'flip', b: 'best', B: 'best' }[e.key];
+    if (what) { e.preventDefault(); this.nav(what); }
+  }
+  nav(what) {
+    if (what === 'flip') {
+      this.s.orientation = this.s.orientation === 'white' ? 'black' : 'white';
+      this.closePromotion();
+      this.cg.set({ orientation: this.s.orientation });
+      this.save();
+      return this.update();
+    }
+    if (this.setup) return;
+    if (what === 'best') {
+      this.showBest = !this.showBest;
+      store.setSetting('liveBest', this.showBest);
+      return this.update();
+    }
+    this.goTo({ first: 0, prev: this.view - 1, next: this.view + 1, last: this.s.ucis.length }[what]);
+  }
+  goTo(p) {
+    const old = this.view;
+    this.view = Math.max(0, Math.min(this.s.ucis.length, p));
+    this.pending = null;
+    this.askNew = false;
+    this.closePromotion();
+    this.update();
+    this.pump();
+    if (this.view > old) playMove(this.game.moves[this.view - 1].san);
+    else if (this.view < old) playSound('move');
+  }
+  onUserMove(orig, dest) {
+    if (this.setup) return;
+    const piece = new Chess(this.viewFen()).get(orig);
+    if (piece?.type === 'p' && /[18]/.test(dest[1])) return this.choosePromotion(orig, dest, piece.color);
+    this.addMove(orig + dest);
+  }
+  choosePromotion(orig, dest, color) {
+    this.closePromotion();
+    const { col, row } = squarePos(dest, this.s.orientation);
+    const box = h(`<div class="promo"><div class="promo-list ${row ? 'up' : ''}" style="left:${col * 12.5}%">${['q', 'n', 'r', 'b'].map(t => {
+      const [, role, label] = ROLES.find(r => r[0] === t);
+      return `<button type="button" data-p="${t}" title="${label}" aria-label="${label}">${pieceImg(role, color)}</button>`;
+    }).join('')}</div></div>`);
+    box.addEventListener('click', e => {
+      const p = e.target.closest('[data-p]')?.dataset.p;
+      this.closePromotion();
+      if (p) this.addMove(orig + dest + p);
+      else this.syncBoard(); // ernaast getikt: zet niet gedaan
+    });
+    $('#bholder', this.root).append(box);
+    this.promo = box;
+  }
+  closePromotion() {
+    this.promo?.remove();
+    this.promo = null;
+  }
+
+  // ---------- engine ----------
+  // Eerst de stelling op het bord en die ervoor (samen de beoordeling van de zet), dan de rest, nieuwste eerst.
+  wanted() {
+    if (this.setup) return [];
+    const order = [this.view, this.view - 1];
+    for (let i = this.s.ucis.length; i >= this.s.skip; i--) order.push(i);
+    return [...new Set(order)].filter(i => i >= 0 && !this.ready(i) && (i === this.view || i >= this.s.skip)).map(i => fenAt(this.game, i));
+  }
+  pump() {
+    if (this.dead || !this.engines.length) return;
+    const wanted = this.wanted();
+    const live = () => [...this.jobs.values()].filter(j => !j.aborted);
+    const abort = pred => {
+      for (const [eng, job] of this.jobs) if (!job.aborted && pred(job)) { job.aborted = true; eng.stop(); return; }
+    };
+    for (const j of live()) if (!wanted.includes(j.fen)) abort(x => x === j);
+    // de stelling op het bord heeft voorrang op stellingen verderop in de rij
+    const urgent = wanted.slice(0, 2);
+    if (wanted[0] === this.viewFen() && !live().some(j => j.fen === wanted[0]) && live().length === this.engines.length) abort(j => !urgent.includes(j.fen));
+    for (const eng of this.engines) {
+      if (this.jobs.has(eng)) continue;
+      const fen = wanted.find(f => !live().some(j => j.fen === f));
+      if (!fen) return;
+      this.run(eng, fen);
+    }
+  }
+  async run(eng, fen) {
+    const job = { fen, aborted: false };
+    this.jobs.set(eng, job);
+    let res = null;
+    try {
+      res = await eng.analyse(fen, {
+        depth: store.setting('depth'), multipv: LINES, movetime: MOVETIME_MS,
+        onInfo: r => { if (!job.aborted && r.depth >= 8) this.onPartial(fen, r); },
+      });
+    } catch (e) { console.warn('Live analyse', e); }
+    this.jobs.delete(eng);
+    if (this.dead) return;
+    if (res && !job.aborted) {
+      const lines = res.lines.map(l => ({ uci: l.uci, pv: l.pv.slice(0, 12), ...(l.mate !== undefined ? { mate: l.mate } : { cp: l.cp }) }));
+      this.s.positions[fen] = { depth: res.depth, lines };
+      this.save();
+      this.judge();
+      if (!this.setup) this.refresh();
+    }
+    this.pump();
+  }
+  onPartial(fen, r) {
+    if (this.dead || this.setup || fen !== this.viewFen()) return;
+    this.partial = { fen, lines: [...r.lines] };
+    this.partialT ||= setTimeout(() => {
+      this.partialT = null;
+      if (!this.dead && !this.setup) this.refresh();
+    }, 400);
+  }
+
+  // ---------- tekenen ----------
+  update() {
+    this.syncBoard();
+    this.refresh();
+  }
+  // Alles behalve de stukken zelf: een nieuw engine-antwoord mag een zet die je net aan het doen bent niet afbreken
+  refresh() {
+    this.drawMarks();
+    this.playerBars();
+    paintEvalBar($('#evalbar', this.root), this.setup ? null : this.viewEval(), this.s.orientation);
+    const best = $('.nav-best', this.root);
+    best.classList.toggle('active', this.showBest);
+    best.setAttribute('aria-checked', this.showBest);
+    $$('.panel-nav [data-nav]', this.root).forEach(b => {
+      b.disabled = b.dataset.nav !== 'flip' && (!!this.setup
+        || (b.dataset.nav === 'prev' && !this.view) || (['next', 'last'].includes(b.dataset.nav) && this.view === this.s.ucis.length));
+    });
+    this.renderPanel();
+  }
+  syncBoard() {
+    if (this.setup) return;
+    const fen = this.viewFen();
+    const chess = new Chess(fen);
+    const m = this.game.moves[this.view - 1];
+    const turn = chess.turn() === 'w' ? 'white' : 'black';
+    const dests = new Map();
+    if (!this.over(this.view)) {
+      for (const mv of chess.moves({ verbose: true })) {
+        if (!dests.has(mv.from)) dests.set(mv.from, []);
+        dests.get(mv.from).push(mv.to);
+      }
+    }
+    this.cg.set({
+      fen, turnColor: turn, lastMove: m ? [m.from, m.to] : undefined, check: chess.inCheck() ? turn : false,
+      movable: { free: false, color: 'both', dests }, draggable: { deleteOnDropOff: false },
+    });
+  }
+  drawMarks() {
+    const ov = $('#overlay', this.root);
+    ov.innerHTML = '';
+    const holder = $('#bholder', this.root);
+    if (this.setup) { this.cg.setAutoShapes([]); return; }
+    const m = this.judged(this.view);
+    holder.style.setProperty('--lm', m ? hexA(CLS[m.cls].color, 0.55) : 'rgba(255, 255, 51, 0.45)');
+    const shapes = [];
+    if (m) {
+      ov.append(clsBadge(m.cls, m.to, this.s.orientation));
+      const mv = this.game.moves[this.view - 1];
+      try { shapes.push(...tacticArrows(mv.fenBefore, mv.uci).map(a => ({ ...a, brush: 'tactic' }))); } catch (e) { console.warn('tactiekpijlen', e); }
+    }
+    const best = this.showBest && !this.over(this.view) && this.viewLines()[0];
+    if (best) shapes.push(arrow(best.uci, 'best'));
+    this.cg.setAutoShapes(shapes);
+  }
+  playerBars() {
+    const top = this.s.orientation === 'white' ? 'b' : 'w';
+    const fen = this.setup ? this.setupFen() : this.viewFen();
+    const mat = material(fen);
+    const turn = fen.split(' ')[1];
+    let all = !this.setup && this.scored.moves.length > 0;
+    for (let i = this.s.skip; all && i <= this.s.ucis.length; i++) all = this.ready(i);
+    const bar = c => {
+      const diff = c === 'w' ? mat.w - mat.b : mat.b - mat.w;
+      const acc = all ? this.rev.summary[c].accuracy : null;
+      return `<div class="avatar ${c}">${c === 'w' ? 'W' : 'Z'}</div><span class="name">${NAME[c]}</span>${diff > 0 ? `<span class="matdiff">+${diff}</span>` : ''}
+        ${acc !== null ? `<span class="rating" title="Nauwkeurigheid tot nu toe">${acc}%</span>` : ''}
+        ${turn === c && (this.setup || !this.over(this.view)) ? '<span class="clock active turn">aan zet</span>' : ''}`;
+    };
+    $('#pb-top', this.root).innerHTML = bar(top);
+    $('#pb-bottom', this.root).innerHTML = bar(top === 'w' ? 'b' : 'w');
+  }
+
+  coach(inner) { return h(`<div class="coach"><div class="face">${ICON.coach}</div><div class="bubble">${inner}</div></div>`); }
+  buttons(list) {
+    const row = h('<div class="coach-actions"></div>');
+    for (const [html, fn, extra = ''] of list.filter(Boolean)) {
+      const b = h(`<button type="button" class="btn btn-small ${extra}">${html}</button>`);
+      b.addEventListener('click', fn);
+      row.append(b);
+    }
+    return row;
+  }
+
+  renderPanel() {
+    const body = $('#pbody', this.root);
+    const scroll = body.scrollTop;
+    const listScroll = $('.movelist', body)?.scrollTop;
+    body.innerHTML = '';
+    if (this.setup) return this.renderSetup(body);
+    if (this.engineError) body.append(h(`<div class="err">De engine start niet: ${escRaw(this.engineError)}. Herlaad de pagina.</div>`));
+    if (this.pending) this.renderPending(body);
+    else this.renderMove(body);
+    if (this.showBest && !this.over(this.view)) this.renderBest(body);
+    if (this.s.ucis.length) this.renderMoves(body, listScroll);
+    this.renderTools(body);
+    body.scrollTop = scroll;
+  }
+
+  renderPending(body) {
+    const san = pvToSan(this.viewFen(), [this.pending], 1)[0];
+    const later = this.s.ucis.length - this.view;
+    const uci = this.pending;
+    body.append(this.coach(`<div class="head">${esc(san)} spelen?</div><div>Je kijkt naar een eerder moment. Met deze zet ${later === 1 ? 'vervalt de zet' : `vervallen de ${later} zetten`} die je daarna had ingevoerd.</div>`));
+    body.append(this.buttons([
+      ['Annuleren', () => { this.pending = null; this.update(); }],
+      ['Vervangen', () => this.replaceFrom(uci), 'btn-go btn-green'],
+    ]));
+  }
+
+  // Coachtekst bij de zet die op het bord staat
+  renderMove(body) {
+    const mv = this.game.moves[this.view - 1];
+    const over = gameOverText(new Chess(this.viewFen())) || (this.over(this.view) ? 'Remise door herhaling van zetten.' : '');
+    const ev = this.viewEval();
+    const evHtml = ev ? `<span class="ev ${evClass(ev)}" title="${escRaw(evalWords(ev))}">${esc(fmtEval(ev))}</span>${info('eval')}` : '<span class="ev white">…</span>';
+    const words = ev ? `<div class="words">${esc(evalWords(ev))}</div>` : '';
+    if (!mv) {
+      const own = this.s.startFen !== START_FEN;
+      const turn = this.s.startFen.split(' ')[1] === 'w' ? 'wit' : 'zwart';
+      body.append(this.coach(`<div class="head">${own ? 'Jouw stelling' : 'Beginstelling'}${evHtml}</div><div>Speel de zetten na op het bord, om de beurt voor wit en zwart. ${own ? `De analyse begint vanaf hier, ${turn} is aan zet.` : 'Is de partij al bezig? Zet dan eerst de stukken goed.'}</div>${own ? words : ''}`));
+      if (!this.s.ucis.length && !own) body.append(this.buttons([['Stukken goed zetten', () => this.startSetup()]]));
+      return;
+    }
+    const label = `${mv.moveNo}${mv.color === 'w' ? '.' : '...'} ${mv.san}`;
+    const m = this.judged(this.view);
+    if (m) {
+      body.append(this.coach(`<div class="head">${clsIcon(m.cls, 24)}<span title="${escRaw(sanWords(m.san))}">${esc(label)} · ${CLS[m.cls].label}</span>${evHtml}</div>
+        <div>${this.moveText(m)}</div>${over && !m.text.includes('mat') ? `<div class="bestline"><b>${esc(over)}</b></div>` : ''}${words}`));
+    } else if (this.view <= this.s.skip) {
+      body.append(this.coach(`<div class="head"><span>${esc(label)}</span>${evHtml}</div><div>Deze zet telt niet mee in de analyse.</div>${words}`));
+    } else {
+      body.append(this.coach(`<div class="head"><span class="spin"></span><span>${esc(label)}</span>${evHtml}</div><div>Even rekenen…</div>${words}`));
+    }
+  }
+  // "Beste zet" uit: het antwoord dat de engine nu verwacht, staat ook niet in de uitleg
+  moveText(m) {
+    const last = this.view === this.s.ucis.length;
+    const reply = last && !this.showBest && pvToSan(this.viewFen(), this.viewLines()[0]?.pv || [], 1)[0];
+    if (!reply) return esc(m.text);
+    const MOVE = '(?:O-O-O|O-O|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#]?';
+    const safe = reply.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`(?:\\d+\\.(?:\\.\\.)?\\s)?(?<![\\w-])${safe}(?![\\w-])(?:\\s(?:\\d+\\.\\s)?${MOVE})*`, 'g');
+    // alleen in het deel over het antwoord; dezelfde zet in "Beter voor wit was …" hoort bij een andere stelling
+    const hidden = '\u0000';
+    const ANSWER = /Kans voor .*?(?= Beter voor | Met | (?:De|Het) \S+ op \S+ van |$)|het juiste antwoord \(.*?\)/g;
+    return m.text.replace(ANSWER, part => part.replace(re, hidden)).split(hidden).map(esc)
+      .join('<button type="button" class="spoiler" title="Toon de beste zet">zet verborgen</button>');
+  }
+
+  renderBest(body) {
+    const fen = this.viewFen();
+    const turn = fen.split(' ')[1];
+    const lines = this.viewLines();
+    body.append(h(`<div class="section-title">Beste zetten voor ${NAME[turn].toLowerCase()} nu</div>`));
+    const box = h('<div class="cands"></div>');
+    if (!lines.length) box.append(h('<div class="loading">Engine rekent…</div>'));
+    for (const l of lines) {
+      const { cls } = candidateClass(lines[0], l, turn);
+      const why = explainCandidate(fen, l.uci, { pv: l.pv, mate: l.mate, cp: l.cp, you: false, opening: this.s.startFen === START_FEN });
+      const ev = lineEval(l);
+      box.append(h(`<div class="cand">${clsIcon(cls, 20)}<span class="san">${esc(why.san)}</span><span class="ev ${evClass(ev)}">${esc(fmtEval(ev))}</span><span class="why">${esc(why.reasons.slice(0, 2).join(' '))}</span></div>`));
+    }
+    body.append(box);
+  }
+
+  renderMoves(body, scroll) {
+    body.append(h('<div class="section-title">Zetten</div>'));
+    const el = h('<div class="movelist"></div>');
+    const ms = this.game.moves;
+    if (ms[0].color === 'b') el.append(h(`<div class="no">${ms[0].moveNo}.</div>`), h('<div class="mv"></div>'));
+    for (const m of ms) {
+      if (m.color === 'w') el.append(h(`<div class="no">${m.moveNo}.</div>`));
+      const j = this.judged(m.ply);
+      const off = m.ply <= this.s.skip;
+      const cell = h(`<div class="mv ${m.ply === this.view ? 'cur' : ''} ${off ? 'off' : ''}" title="${escRaw(sanWords(m.san))}${off ? ' (telt niet mee)' : j ? ` (${CLS[j.cls].label})` : ''}">${j ? clsIcon(j.cls, 15) : ''}${esc(m.san)}</div>`);
+      cell.addEventListener('click', () => this.goTo(m.ply));
+      el.append(cell);
+    }
+    body.append(el);
+    if (scroll !== undefined) el.scrollTop = scroll;
+    const cur = $('.mv.cur', el);
+    if (cur && (cur.offsetTop < el.scrollTop || cur.offsetTop + cur.offsetHeight > el.scrollTop + el.clientHeight)) el.scrollTop = cur.offsetTop - el.clientHeight / 2;
+  }
+
+  renderTools(body) {
+    const n = this.s.ucis.length;
+    if (this.askNew) {
+      body.append(h('<div class="notice">Nieuwe partij beginnen? De zetten van deze partij worden gewist.</div>'));
+      body.append(this.buttons([
+        ['Annuleren', () => { this.askNew = false; this.renderPanel(); }],
+        ['Ja, nieuwe partij', () => this.startFrom(START_FEN), 'btn-go btn-green'],
+      ]));
+      return;
+    }
+    if (n || this.s.startFen !== START_FEN) {
+      body.append(this.buttons([
+        n && this.view === n && [`${ICON.prev} Zet terug`, () => this.undo()],
+        this.view > 0 && this.view !== this.s.skip && ['Tel vanaf hier', () => { this.s.skip = this.view; this.changed(); }],
+        this.s.skip > 0 && ['Alle zetten meetellen', () => { this.s.skip = 0; this.changed(); }],
+        ['Stukken goed zetten', () => this.startSetup()],
+        ['Nieuwe partij', () => { if (n) { this.askNew = true; this.renderPanel(); } else this.startFrom(START_FEN); }],
+        this.scored.moves.length > 1 && [`${ICON.star} Volledige analyse`, () => this.openReview()],
+      ]));
+    }
+    body.append(h('<p class="muted small">Bedoeld om mee te kijken bij anderen. Verklap de spelers niets zolang ze bezig zijn.</p>'));
+  }
+
+  // De partij als PGN naar de gewone analysepagina (grafiek, nauwkeurigheid, belangrijke momenten)
+  openReview() {
+    const c = new Chess(this.scored.startFen);
+    for (const m of this.scored.moves) c.move(uciMove(m.uci));
+    const d = new Date();
+    c.setHeader('Event', EVENT);
+    c.setHeader('Date', `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`);
+    c.setHeader('White', NAME.w);
+    c.setHeader('Black', NAME.b);
+    c.setHeader('Result', c.isCheckmate() ? (c.turn() === 'w' ? '0-1' : '1-0') : c.isDraw() ? '1/2-1/2' : '*');
+    if (this.scored.startFen !== START_FEN) { c.setHeader('SetUp', '1'); c.setHeader('FEN', this.scored.startFen); }
+    const pgn = c.pgn();
+    const rec = store.pgnToRecord(pgn);
+    sessionStorage.setItem('pgn:' + rec.id, pgn);
+    location.hash = `#/game/${rec.id}`;
+  }
+
+  // ---------- stukken goed zetten ----------
+  startSetup() {
+    const [, turn, castling] = this.viewFen().split(' ');
+    this.closePromotion();
+    this.pending = null;
+    this.askNew = false;
+    // rechten die nu niet kunnen omdat koning of toren weg is, komen terug als je ze terugzet
+    const gone = [...'KQkq'].filter(c => !castlingPossible(this.viewFen().split(' ')[0]).includes(c));
+    this.setup = { turn, rights: [...castling.replace('-', ''), ...gone], tool: null };
+    this.pump();
+    this.cg.set({ lastMove: undefined, check: false, movable: { free: true, color: 'both', dests: new Map() }, draggable: { deleteOnDropOff: true } });
+    this.refresh();
+  }
+  setupFen() { return setupFen(this.cg.getFen(), this.setup.turn, this.setup.rights); }
+  setBoard(fen) {
+    this.cg.set({ fen, lastMove: undefined });
+    this.refresh();
+  }
+  endSetup(fen = null) {
+    this.setup = null;
+    $('.setup-hit', this.root)?.remove();
+    if (fen) this.startFrom(fen);
+    else { this.update(); this.pump(); }
+  }
+  // Met een gekozen stuk (of het prullenbakje) tik je op de velden; zonder keuze versleep je de stukken gewoon.
+  setTool(tool) {
+    this.setup.tool = this.setup.tool === tool ? null : tool;
+    $('.setup-hit', this.root)?.remove();
+    if (this.setup.tool) {
+      const hit = h('<div class="setup-hit"></div>');
+      hit.addEventListener('click', e => {
+        const r = hit.getBoundingClientRect();
+        const cell = v => Math.max(0, Math.min(7, Math.floor(v * 8)));
+        let col = cell((e.clientX - r.left) / r.width);
+        let row = cell((e.clientY - r.top) / r.height);
+        if (this.s.orientation === 'black') { col = 7 - col; row = 7 - row; }
+        const sq = 'abcdefgh'[col] + (8 - row);
+        const t = this.setup.tool;
+        const old = this.cg.state.pieces.get(sq);
+        let piece;
+        if (t !== 'trash') {
+          piece = { role: ROLES.find(x => x[0] === t[1])[1], color: t[0] === 'w' ? 'white' : 'black' };
+          if (old && old.role === piece.role && old.color === piece.color) piece = undefined; // nog een keer tikken = weg
+        }
+        this.cg.setPieces(new Map([[sq, piece]]));
+        this.renderPanel();
+      });
+      $('#bholder', this.root).append(hit);
+    }
+    this.renderPanel();
+  }
+  renderSetup(body) {
+    const st = this.setup;
+    const fen = this.setupFen();
+    const problem = setupProblem(fen);
+    this.playerBars();
+    body.append(this.coach(`<div class="head">Stukken goed zetten</div><div>${st.tool === 'trash' ? 'Tik op de stukken die weg moeten.'
+      : st.tool ? 'Tik op de velden waar dit stuk moet staan.'
+        : 'Verplaats de stukken tot het klopt met het echte bord. Alles mag, en dit telt niet mee in de analyse.'}</div>`));
+    const pal = h(`<div class="palette">${['w', 'b'].map(c => ROLES.map(([t, role, label]) => `<button type="button" data-tool="${c + t}" class="${st.tool === c + t ? 'on' : ''}" title="${label} (${NAME[c].toLowerCase()})" aria-label="${label} ${NAME[c].toLowerCase()}">${pieceImg(role, c)}</button>`).join('')
+      + (c === 'w' ? `<button type="button" data-tool="trash" class="trash ${st.tool === 'trash' ? 'on' : ''}" title="Stukken weghalen" aria-label="Stukken weghalen">${TRASH}</button>` : '')).join('')}</div>`);
+    pal.addEventListener('click', e => {
+      const t = e.target.closest('[data-tool]')?.dataset.tool;
+      if (t) this.setTool(t);
+    });
+    body.append(pal);
+    body.append(h('<div class="section-title">Wie is er aan zet?</div>'));
+    body.append(this.buttons(['w', 'b'].map(c => [`<span class="colordot ${c}"></span>${NAME[c]}`, () => { st.turn = c; this.renderPanel(); }, st.turn === c ? 'active' : ''])));
+    const castles = castlingPossible(fen.split(' ')[0]);
+    if (castles.length) {
+      const box = h(`<div class="castle-rights"><div class="section-title">Wie mag er nog rokeren?</div><div>${castles.map(c => `<label><input type="checkbox" value="${c}" ${st.rights.includes(c) ? 'checked' : ''}> ${CASTLE_LABEL[c]}</label>`).join('')}</div></div>`);
+      box.addEventListener('change', e => {
+        const c = e.target.value;
+        st.rights = e.target.checked ? [...st.rights, c] : st.rights.filter(x => x !== c);
+        this.renderPanel();
+      });
+      body.append(box);
+    }
+    if (problem) body.append(h(`<div class="notice">${escRaw(problem)}</div>`));
+    else if (this.s.ucis.length) body.append(h('<div class="notice">De zetten die je al had ingevoerd vervallen; de analyse begint opnieuw vanaf deze stelling.</div>'));
+    const go = this.buttons([
+      ['Annuleren', () => this.endSetup()],
+      ['Start analyse', () => this.endSetup(fen), 'btn-go btn-green'],
+    ]);
+    go.lastElementChild.disabled = !!problem;
+    body.append(go);
+    body.append(this.buttons([
+      ['Beginstelling', () => this.setBoard(START_FEN)],
+      ['Leeg bord', () => this.setBoard('8/8/8/8/8/8/8/8 w - - 0 1')],
+    ]));
+  }
+}

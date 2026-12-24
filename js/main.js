@@ -2,6 +2,7 @@
 import * as store from './store.js';
 import { renderReview, cleanupReview } from './review-page.js';
 import { renderTraining, cleanupTraining } from './training-page.js';
+import { renderLive, cleanupLive } from './live-page.js';
 import { renderOpenings, cleanupOpenings } from './openings-page.js';
 import { $, $$, h, esc, fmtDate } from './util.js';
 import { CLS, TAG_LABEL } from '../lib/review.js';
@@ -58,12 +59,14 @@ async function route() {
   $$('.topbar .navlink').forEach(a => a.classList.toggle('active', a.dataset.nav === (parts[0] || 'home')));
   showActiveNav();
   window.scrollTo(0, 0);
+  cleanupLive();
   if (parts[0] === 'game' && parts[1]) { cleanupTraining(); cleanupOpenings(); return renderReview(app, decodeURIComponent(parts[1]), params); }
   cleanupReview();
   if (parts[0] === 'training') { cleanupOpenings(); return renderTraining(app, parts); }
   cleanupTraining();
   if (parts[0] === 'openingen') return renderOpenings(app, params);
   cleanupOpenings();
+  if (parts[0] === 'live') return renderLive(app, params);
   if (parts[0] === 'inzichten') return renderInsights();
   if (parts[0] === 'pgn') return renderPgn();
   if (parts[0] === 'uitleg') return renderUitleg();
@@ -454,6 +457,7 @@ async function renderInsights() {
 function renderPgn() {
   app.innerHTML = `<div class="home"><h1>PGN plakken</h1>
     <div class="muted">Bijvoorbeeld een partij die je aan het bord speelde, of van een andere site. Zet je naam bij White of Black om "jouw" kant te kiezen.</div>
+    <div class="card new-games"><div><b>Geen PGN?</b> Zet de zetten zelf op een bord, bijvoorbeeld terwijl je bij een echte partij meekijkt.</div><a class="btn btn-small btn-green" href="#/live">Naar het live bord</a></div>
     <div class="card"><textarea id="pgn" placeholder='[White "${esc(store.setting('user') || 'Jij')}"]\n[Black "Vriend"]\n\n1. e4 e5 2. Nf3 Nc6 ...'></textarea>
     <div style="margin-top:10px"><button class="btn btn-green" id="go">Analyseer</button></div><div id="perr"></div></div></div>`;
   $('#go').addEventListener('click', async () => {
