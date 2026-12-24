@@ -634,6 +634,7 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
 
 /* ---------- live bord: camera ---------- */
 .cam { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: var(--panel-2); }
+.folded .cam { height: 0; padding: 0; overflow: hidden; } /* niet display: none, dan zet iOS de video stil */
 .cam-view { position: relative; align-self: center; width: min(100%, var(--cam-h, 60vh) * var(--ratio, 1.333)); aspect-ratio: 4 / 3; background: #000; border-radius: 5px; overflow: hidden; }
 /* naast het bord (breed scherm) moet er ruimte blijven voor de zetten */
 @media (min-width: 901px) { .cam { --cam-h: 36vh; } }
