@@ -1,8 +1,8 @@
-// Camera bij het live bord: beeld tonen, de hoeken van het bord aanwijzen, en de zetten laten aflezen (lib/move-tracker.js).
+// Camera bij het live bord: beeld tonen, het bord laten zoeken en volgen, en de zetten laten aflezen (lib/board-tracker.js).
 // Alles gebeurt op het toestel zelf; er wordt niets opgenomen of verstuurd.
 import { Chess } from '../vendor/chess.js';
-import { BoardWatcher, makeCamera, smooth } from '../lib/board-vision.js';
-import { MoveTracker } from '../lib/move-tracker.js';
+import { cameraOf, outline } from '../lib/board-vision.js';
+import { fromCorners } from '../lib/board-finder.js';
 import { pvToSan } from '../lib/game.js';
 import { $, h, esc as escRaw, figText } from './util.js';
 import { ICON } from './icons.js';
@@ -10,17 +10,18 @@ import * as store from './store.js';
 
 const esc = s => escRaw(figText(s));
 const SIZE = 384; // langste kant van het beeld waarmee gerekend wordt
-const TICK_MS = 250;
+const TICK_MS = 120; // minstens zoveel tijd tussen twee beelden
 const GLIDE_MS = 1100; // animatie van een zet in de overlay
 const CORNERS = ['a8', 'h8', 'h1', 'a1']; // met de klok mee, gezien vanaf wit
 const FIG = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+const SEARCHING = 'Ik zoek het bord. Houd het hele bord in beeld; de camera mag gewoon bewegen.';
 const ERRORS = {
   NotAllowedError: 'Geen toestemming voor de camera. Sta de camera toe voor deze site en probeer het opnieuw.',
   NotFoundError: 'Geen camera gevonden op dit toestel.',
   NotReadableError: 'De camera is al in gebruik door een andere app.',
 };
 
-// app: { position(): { fen, prevFen, lastUci, over, busy }, addMoves(ucis, replace), undo(), orientation(), closed() }
+// app: { position(): { fen, prevFen, lastUci, over, busy }, addMoves(ucis, replace), undo(), orientation(), fix(), closed() }
 export class LiveCamera {
   constructor(el, app) {
     this.el = el;
@@ -51,7 +52,12 @@ export class LiveCamera {
       stream.getVideoTracks()[0].addEventListener('ended', () => { if (!this.dead) this.fail('De camera is gestopt.'); });
       await this.video.play();
       this.wake();
-      this.askCorners();
+      this.onVideoSize();
+      this.worker = new Worker(new URL('./camera-worker.js', import.meta.url), { type: 'module' });
+      this.worker.onmessage = e => this.result(e.data);
+      this.worker.onerror = e => { e.preventDefault(); this.fail('De camera kan op dit toestel niet meelezen.'); };
+      this.sent = null;
+      this.follow();
       this.loop();
       this.draw();
     } catch (e) {
@@ -66,6 +72,8 @@ export class LiveCamera {
   stop() {
     clearTimeout(this.loopT);
     cancelAnimationFrame(this.raf);
+    this.worker?.terminate();
+    this.worker = null;
     this.stream?.getTracks().forEach(t => t.stop());
     this.stream = null;
     this.lock?.release().catch(() => {});
@@ -110,20 +118,18 @@ export class LiveCamera {
     const view = $('.cam-view', this.el);
     view.style.aspectRatio = `${w} / ${hgt}`;
     view.style.setProperty('--ratio', w / hgt);
-    if (this.phase === 'follow') this.askCorners('Het beeld is gedraaid.');
   }
-  askCorners(why = '') {
+  askCorners() {
     this.phase = 'corners';
-    this.onVideoSize();
     // punten als deel van het beeld (0..1), in de volgorde linksboven, rechtsboven, rechtsonder, linksonder
     const saved = store.setting('camCorners');
     this.points ||= saved?.points || [[0.25, 0.25], [0.75, 0.25], [0.9, 0.8], [0.1, 0.8]];
     this.turn ??= saved ? saved.turn : (this.app.orientation() === 'white' ? 0 : 2);
-    this.status(`${why ? `${escRaw(why)} ` : ''}Sleep de vier punten naar de hoeken van het speelveld (de 64 velden, zonder rand). Draai tot de stukken op hun plek vallen.`);
+    this.status(`Zet de telefoon even stil neer en sleep de vier punten naar de hoeken van het speelveld (de 64 velden, zonder rand). Draai tot de stukken op hun plek vallen.`);
     this.bar([
       [`${ICON.retry} Draai`, () => { this.turn = (this.turn + 1) % 4; this.drawHandles(); }],
-      ['Klopt, volg de zetten', () => this.follow(), 'btn-green btn-go'],
-      ['Sluiten', () => this.app.closed()],
+      ['Klopt, volg de zetten', () => this.placeCorners(), 'btn-green btn-go'],
+      ['Automatisch zoeken', () => this.follow()],
     ]);
     this.drawHandles();
   }
@@ -160,31 +166,45 @@ export class LiveCamera {
     });
   }
 
-  // ---------- volgen ----------
-  follow() {
-    const [w, hgt] = this.size();
-    try { this.watcher = new BoardWatcher(this.corners(), w, hgt); } catch {
+  placeCorners() {
+    const H = fromCorners(this.corners());
+    if (!H || !cameraOf(H, ...this.size())) {
       this.status('Deze hoeken kunnen niet kloppen. Leg elk punt op een andere hoek van het bord, zonder te kruisen.', 'warn');
       return;
     }
     store.setSetting('camCorners', { points: this.points, turn: this.turn });
-    this.tracker = new MoveTracker(this.watcher);
+    this.place = H;
+    this.follow();
+  }
+
+  // ---------- volgen ----------
+  follow() {
     this.phase = 'follow';
     this.options = null;
     this.seen = null;
+    this.H = null;
+    this.trouble = null;
+    this.tries = 0;
     this.drawHandles();
-    this.say('Ik kijk mee. Doe een zet op het bord en haal je hand weg.');
+    this.said = 'Ik kijk mee. Doe een zet op het bord en haal je hand weg.';
+    this.status(SEARCHING);
     this.followBar();
   }
   followBar() {
     if (this.phase !== 'follow') return;
     this.bar([
       ...(this.options || []).map(o => [esc(o.sans.join(' + ')), () => this.accept(o.ucis), 'btn-green btn-go']),
+      this.trouble === 'mismatch' && ['Stukken goed zetten', () => this.app.fix(), 'btn-green btn-go'],
       this.seen && !this.options && ['Klopt niet', () => this.wrong()],
       [`${ICON.eye} Overlay`, () => { this.overlay = !this.overlay; store.setSetting('camOverlay', this.overlay); this.followBar(); }, this.overlay ? 'active' : ''],
-      ['Hoeken', () => this.askCorners()],
+      this.trouble === 'search' && ['Hoeken zelf aanwijzen', () => this.askCorners()],
       ['Camera uit', () => this.app.closed()],
     ]);
+  }
+  setTrouble(what) {
+    if (this.trouble === what) return;
+    this.trouble = what;
+    this.followBar();
   }
   say(text, cls = '') { this.said = text; this.status(text, cls); }
 
@@ -193,26 +213,39 @@ export class LiveCamera {
     if (!w) return null;
     if (this.canvas.width !== w || this.canvas.height !== hgt) { this.canvas.width = w; this.canvas.height = hgt; }
     this.ctx.drawImage(this.video, 0, 0, w, hgt);
-    return smooth(this.ctx.getImageData(0, 0, w, hgt));
+    return this.ctx.getImageData(0, 0, w, hgt);
   }
+  // Steeds één beeld tegelijk naar de worker; het volgende gaat pas als het antwoord er is
   loop() {
     if (this.dead || !this.stream) return;
-    try { this.step(); } catch (e) { console.warn('Camera', e); }
     this.loopT = setTimeout(() => this.loop(), TICK_MS);
-  }
-  step() {
-    if (this.phase !== 'follow' || this.video.paused) return;
+    if (this.sent || this.phase !== 'follow' || this.video.paused) return;
     const pos = this.app.position();
-    if (pos.busy) return;
-    const frame = this.grab();
-    if (!frame) return;
+    if (pos.busy) { this.H = null; return; }
+    const image = this.grab();
+    if (!image) return;
     if (this.fen !== pos.fen) { // zet erbij of eraf, hier of met de hand op het scherm
       this.fen = pos.fen;
       this.options = null;
       this.seen = null;
       this.followBar();
     }
-    const { state, diff, action } = this.tracker.tick(frame, pos);
+    this.sent = { fen: pos.fen, size: `${image.width}x${image.height}` };
+    this.worker.postMessage({ image, pos, H: this.place, reject: this.rejected }, [image.data.buffer]);
+    this.place = null;
+    this.rejected = null;
+  }
+  result(r) {
+    const { fen, size } = this.sent || {};
+    this.sent = null;
+    if (this.dead || this.phase !== 'follow' || size !== this.size().join('x')) return;
+    if (r.state === 'error') return console.warn('Camera', r.message);
+    this.H = r.H;
+    this.doubt = new Set(r.doubt);
+    if (this.app.position().fen !== fen) return; // intussen is er op het scherm iets veranderd
+    this.show(r);
+  }
+  show({ state, action, failed, found }) {
     if (action?.type === 'moves') return this.accept(action.ucis, action.replace);
     if (action?.type === 'undo') {
       this.seen = null;
@@ -220,16 +253,33 @@ export class LiveCamera {
       return this.say('Zet teruggenomen.');
     }
     if (action?.type === 'ask') {
+      this.setTrouble(null);
+      const key = o => o.map(x => x.ucis.join()).join(' ');
+      if (this.options && key(this.options) === key(action.options)) return;
       this.options = action.options;
       this.say('Welke zet was dit? Staat hij er niet bij, doe hem dan op het bord hierboven.', 'warn');
       return this.followBar();
     }
-    if (state === 'moving') this.status(this.options ? this.said : 'Er beweegt iets…');
-    else if (state === 'same') {
+    if (state === 'searching') {
+      if (failed) this.tries++;
+      this.setTrouble(this.tries > 1 ? 'search' : null);
+      return this.status(this.tries > 1 ? 'Ik vind het bord nog niet. Houd het hele bord in beeld, schuin van boven, met genoeg licht.' : SEARCHING);
+    }
+    if (found) this.tries = 0;
+    if (state === 'mismatch') {
+      this.options = null;
+      this.setTrouble('mismatch');
+      return this.status('Ik zie het bord, maar de stukken staan anders dan in de app. Zet de stelling hier gelijk aan het echte bord.', 'warn');
+    }
+    if (state === 'lost') return this.status('Even het bord kwijt. Houd het hele bord in beeld.');
+    if (state === 'moving') return this.status(this.options ? this.said : 'Er beweegt iets op het bord…');
+    if (state === 'same') {
       if (this.options) { this.options = null; this.followBar(); this.say('Ik kijk mee.'); }
-      this.status(this.said);
-    } else if (diff > 0.4) this.status('Het hele beeld is anders. Is de telefoon verschoven? Leg dan de hoeken opnieuw goed.', 'warn');
-    else if (!this.options) this.status('Ik zie een verandering, maar nog geen zet die past.');
+      this.setTrouble(this.doubt.size ? 'mismatch' : null);
+      if (this.doubt.size) return this.status(`Op ${[...this.doubt].slice(0, 4).join(', ')} zie ik iets anders dan in de app. Klopt de stelling?`, 'warn');
+      return this.status(this.said);
+    }
+    if (!this.options) this.status('Ik zie een verandering…');
   }
   accept(ucis, replace = false) {
     const pos = this.app.position();
@@ -241,14 +291,13 @@ export class LiveCamera {
     this.glide = { fen: from, ucis, t0: performance.now() };
     this.app.addMoves(ucis, replace);
     this.fen = this.app.position().fen;
-    this.tracker.mark(this.fen);
     this.say(`Gezien: <b>${esc(sans.join(' en '))}</b>`, 'ok');
     this.followBar();
   }
   // Wat het laatst gelezen is klopt niet: weghalen en opnieuw kijken, zonder die zet
   wrong() {
     const { fen, ucis } = this.seen;
-    this.tracker.reject(fen, ucis.join(' '));
+    this.rejected = [fen, ucis.join(' ')];
     this.seen = null;
     for (const _ of ucis) this.app.undo();
     this.say('Weggehaald. Ik kijk opnieuw…');
@@ -273,30 +322,35 @@ export class LiveCamera {
     if (!setting && !(this.phase === 'follow' && this.overlay)) return;
     const [sw, sh] = this.size();
     if (!sw) return;
-    let view = this.watcher;
-    if (setting) {
-      const camera = makeCamera(this.corners(), sw, sh);
-      if (!camera) return;
-      view = { camera, outline: BoardWatcher.prototype.outline };
-    }
+    const H = setting ? fromCorners(this.corners()) : this.H;
+    const camera = H && cameraOf(H, sw, sh);
+    if (!camera) return;
     const k = w / sw;
     const path = pts => { x.beginPath(); pts.forEach(([a, b], i) => (i ? x.lineTo(a * k, b * k) : x.moveTo(a * k, b * k))); };
     x.lineWidth = dpr;
     x.strokeStyle = 'rgba(163, 209, 96, .75)';
     for (let i = 0; i <= 8; i++) {
-      path([view.camera.project(i, 0), view.camera.project(i, 8)]); x.stroke();
-      path([view.camera.project(0, i), view.camera.project(8, i)]); x.stroke();
+      path([camera.project(i, 0), camera.project(i, 8)]); x.stroke();
+      path([camera.project(0, i), camera.project(8, i)]); x.stroke();
     }
     const at = sq => [sq.charCodeAt(0) - 96.5, +sq[1] - 0.5];
+    const square = sq => {
+      const [X, Y] = at(sq);
+      path([[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]].map(([a, b]) => camera.project(X + a, Y + b)));
+      x.closePath();
+      x.fillStyle = 'rgba(255, 60, 60, .4)';
+      x.fill();
+    };
+    for (const sq of this.doubt || []) square(sq);
     const piece = (X, Y, p, hot) => {
-      path(view.outline(X, Y, p.type));
+      path(outline(camera, X, Y, p.type));
       x.closePath();
       x.fillStyle = hot ? 'rgba(255, 170, 0, .45)' : p.color === 'w' ? 'rgba(255, 255, 255, .28)' : 'rgba(92, 139, 255, .32)';
       x.strokeStyle = hot ? '#ffaa00' : p.color === 'w' ? '#fff' : '#5c8bff';
       x.lineWidth = (hot ? 2.5 : 1.5) * dpr;
       x.fill();
       x.stroke();
-      const [a, b] = view.camera.project(X, Y, 0);
+      const [a, b] = camera.project(X, Y, 0);
       x.font = `${13 * dpr}px sans-serif`;
       x.textAlign = 'center';
       x.lineWidth = 3 * dpr;
