@@ -26,6 +26,7 @@ const MOVETIME_MS = 2500; // tijdslimiet per stelling, zodat je ook op een telef
 const EVENT = 'Live bord';
 const NAME = { w: 'Wit', b: 'Zwart' };
 const ROLES = [['k', 'king', 'Koning'], ['q', 'queen', 'Dame'], ['r', 'rook', 'Toren'], ['b', 'bishop', 'Loper'], ['n', 'knight', 'Paard'], ['p', 'pawn', 'Pion']];
+const SURE = 0.8; // onder deze zekerheid zeggen we dat de soort stuk een gok is
 const CASTLE_LABEL = { K: 'Wit kort', Q: 'Wit lang', k: 'Zwart kort', q: 'Zwart lang' };
 const TRASH = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4zM6 9h12l-1 12H7z"/></svg>';
 // Hetzelfde plaatje als op het bord, in elke stukkenset
@@ -391,7 +392,7 @@ class LiveView {
     const ov = $('#overlay', this.root);
     ov.innerHTML = '';
     const holder = $('#bholder', this.root);
-    if (this.setup) { this.cg.setAutoShapes([]); return; }
+    if (this.setup) { this.cg.setAutoShapes(this.unsure().map(orig => ({ orig, brush: 'tactic' }))); return; }
     const m = this.playing ? null : this.judged(this.view);
     holder.style.setProperty('--lm', m ? hexA(CLS[m.cls].color, 0.55) : 'rgba(255, 255, 51, 0.45)');
     const shapes = [];
@@ -468,6 +469,7 @@ class LiveView {
 
   renderPanel() {
     const body = $('#pbody', this.root);
+    this.foldCamera();
     // Een open formulier niet opnieuw tekenen: dan ben je kwijt wat je aan het typen bent
     if (this.form && !this.setup && $(`[data-form="${this.form}"]`, body)) return;
     const scroll = body.scrollTop;
@@ -720,8 +722,9 @@ class LiveView {
       },
       undo: () => { latest(); this.undo(); },
       orientation: () => this.s.orientation,
-      fix: () => { latest(); this.startSetup(); this.root.querySelector('.cg-wrap, cg-board')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); },
-      closed: () => { this.cam.destroy(); this.cam = null; this.renderPanel(); },
+      fix: read => { latest(); this.startSetup(); if (read) this.readBoard(); this.root.querySelector('.cg-wrap, cg-board')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); },
+      pieces: found => this.boardRead(found),
+      closed: () => { this.cam.destroy(); this.cam = null; if (this.setup) this.setup.reading = false; this.renderPanel(); },
     });
     this.renderPanel();
     $('#cam', this.root).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -771,6 +774,44 @@ class LiveView {
     if (fen) this.startFrom(fen);
     else { this.update(); this.pump(); }
   }
+  // De camera leest de stelling; wat onzeker is krijgt een cirkel, de gebruiker maakt het af
+  readBoard() {
+    this.setup.reading = true;
+    this.setup.failed = false;
+    if (!this.cam) this.openCamera();
+    this.cam.read();
+    this.renderPanel();
+  }
+  boardRead(found) {
+    if (!this.setup) return;
+    this.setup.reading = false;
+    this.setup.failed = !found;
+    if (!found) return this.renderPanel();
+    this.setup.read = new Map(found.map(p => [p.square, { ...p, role: ROLES.find(x => x[0] === p.type)[1] }]));
+    this.setup.rights = [...'KQkq'];
+    this.showRead();
+    $('#bholder', this.root).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  showRead() {
+    this.cg.set({ fen: '8/8/8/8/8/8/8/8', lastMove: undefined });
+    this.cg.setPieces(new Map([...this.setup.read].map(([sq, p]) => [sq, { role: p.role, color: p.color === 'w' ? 'white' : 'black' }])));
+    this.refresh();
+  }
+  turnRead() {
+    const now = [...this.cg.state.pieces];
+    const other = sq => 'hgfedcba'['abcdefgh'.indexOf(sq[0])] + (9 - sq[1]);
+    this.setup.read = new Map([...this.setup.read].map(([sq, p]) => [other(sq), p]));
+    this.cg.set({ fen: '8/8/8/8/8/8/8/8' });
+    this.cg.setPieces(new Map(now.map(([sq, p]) => [other(sq), p])));
+    this.refresh();
+  }
+  // Velden waar de soort stuk een gok is, zolang de gebruiker er nog niets aan veranderd heeft
+  unsure() {
+    return [...(this.setup.read || [])].filter(([sq, p]) => {
+      const q = this.cg.state.pieces.get(sq);
+      return p.sure < SURE && q?.role === p.role && q.color[0] === p.color;
+    }).map(([sq]) => sq);
+  }
   // Met een gekozen stuk (of het prullenbakje) tik je op de velden; zonder keuze versleep je de stukken gewoon.
   setTool(tool) {
     this.setup.tool = this.setup.tool === tool ? null : tool;
@@ -798,11 +839,19 @@ class LiveView {
     }
     this.renderPanel();
   }
+  // Tijdens het verbeteren gaat het camerabeeld even weg: dan staan de stukken om uit te kiezen direct onder het bord
+  foldCamera() {
+    const box = $('#cam', this.root);
+    const fold = !!this.setup && !this.setup.reading;
+    if (box.classList.contains('folded') && !fold) this.cam?.wake();
+    box.classList.toggle('folded', fold);
+  }
   renderSetup(body) {
     const st = this.setup;
     const fen = this.setupFen();
     const problem = setupProblem(fen);
     this.playerBars();
+    this.drawMarks();
     body.append(this.coach(`<div class="head">Stukken goed zetten</div><div>${st.tool === 'trash' ? 'Tik op de stukken die weg moeten.'
       : st.tool ? 'Tik op de velden waar dit stuk moet staan.'
         : 'Verplaats de stukken tot het klopt met het echte bord. Alles mag, en dit telt niet mee in de analyse.'}</div>`));
@@ -812,7 +861,17 @@ class LiveView {
       const t = e.target.closest('[data-tool]')?.dataset.tool;
       if (t) this.setTool(t);
     });
-    body.append(pal);
+    if (st.failed) body.append(h('<div class="notice">De camera kon het bord niet goed genoeg zien. Houd het hele bord in beeld, wat meer van boven, en probeer het nog eens.</div>'));
+    else if (st.read) body.append(h(`<div class="notice">Gelezen met de camera: loop alle velden even na. ${this.unsure().length ? 'Bij de stukken met een cirkel is de soort een gok. ' : ''}Kies onder het bord het goede stuk en tik op het veld.</div>`));
+    body.prepend(pal); // direct onder het bord, zodat je kunt kiezen en tikken zonder te schuiven
+    if (navigator.mediaDevices?.getUserMedia) {
+      const cam = this.buttons([
+        [st.reading ? 'Bezig met lezen…' : st.read ? 'Lees opnieuw met de camera' : 'Lees de stelling met de camera', () => this.readBoard(), st.read ? '' : 'btn-green btn-go'],
+        st.read && ['Stelling omdraaien', () => this.turnRead()],
+      ].filter(Boolean));
+      cam.firstElementChild.disabled = !!st.reading;
+      body.append(cam);
+    }
     body.append(h('<div class="section-title">Wie is er aan zet?</div>'));
     body.append(this.buttons(['w', 'b'].map(c => [`<span class="colordot ${c}"></span>${NAME[c]}`, () => { st.turn = c; this.renderPanel(); }, st.turn === c ? 'active' : ''])));
     const castles = castlingPossible(fen.split(' ')[0]);
@@ -834,8 +893,8 @@ class LiveView {
     go.lastElementChild.disabled = !!problem;
     body.append(go);
     body.append(this.buttons([
-      ['Beginstelling', () => this.setBoard(START_FEN)],
-      ['Leeg bord', () => this.setBoard('8/8/8/8/8/8/8/8 w - - 0 1')],
+      ['Beginstelling', () => { st.read = null; this.setBoard(START_FEN); }],
+      ['Leeg bord', () => { st.read = null; this.setBoard('8/8/8/8/8/8/8/8 w - - 0 1'); }],
     ]));
   }
 }

@@ -11,17 +11,19 @@ import * as store from './store.js';
 const esc = s => escRaw(figText(s));
 const SIZE = 512; // langste kant van het beeld waarmee gerekend wordt
 const TICK_MS = 80; // minstens zoveel tijd tussen twee beelden
+const READS = 3; // zoveel beelden proberen bij het aflezen van een hele stelling
 const GLIDE_MS = 1100; // animatie van een zet in de overlay
 const CORNERS = ['a8', 'h8', 'h1', 'a1']; // met de klok mee, gezien vanaf wit
 const FIG = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 const SEARCHING = 'Ik zoek het bord. Houd het hele bord in beeld; de camera mag gewoon bewegen.';
+const READING = 'Ik lees de stelling van het bord. Houd de telefoon even stil, met het hele bord in beeld.';
 const ERRORS = {
   NotAllowedError: 'Geen toestemming voor de camera. Sta de camera toe voor deze site en probeer het opnieuw.',
   NotFoundError: 'Geen camera gevonden op dit toestel.',
   NotReadableError: 'De camera is al in gebruik door een andere app.',
 };
 
-// app: { position(): { fen, prevFen, lastUci, over, busy }, addMoves(ucis, replace), undo(), orientation(), fix(), closed() }
+// app: { position(): { fen, prevFen, lastUci, over, busy }, addMoves(ucis, replace), undo(), orientation(), fix(read), pieces(found), closed() }
 export class LiveCamera {
   constructor(el, app) {
     this.el = el;
@@ -187,14 +189,15 @@ export class LiveCamera {
     this.tries = 0;
     this.drawHandles();
     this.said = 'Ik kijk mee. Doe een zet op het bord en haal je hand weg.';
-    this.status(SEARCHING);
+    this.status(this.reading ? READING : SEARCHING);
     this.followBar();
   }
   followBar() {
     if (this.phase !== 'follow') return;
     this.bar([
       ...(this.options || []).map(o => [esc(o.sans.join(' + ')), () => this.accept(o.ucis), 'btn-green btn-go']),
-      this.trouble === 'mismatch' && ['Stukken goed zetten', () => this.app.fix(), 'btn-green btn-go'],
+      this.trouble === 'mismatch' && ['Lees de stelling', () => this.app.fix(true), 'btn-green btn-go'],
+      this.trouble === 'mismatch' && ['Stukken goed zetten', () => this.app.fix(false)],
       this.seen && !this.options && ['Klopt niet', () => this.wrong()],
       [`${ICON.eye} Overlay`, () => { this.overlay = !this.overlay; store.setSetting('camOverlay', this.overlay); this.followBar(); }, this.overlay ? 'active' : ''],
       this.trouble === 'search' && ['Hoeken zelf aanwijzen', () => this.askCorners()],
@@ -215,11 +218,25 @@ export class LiveCamera {
     this.ctx.drawImage(this.video, 0, 0, w, hgt);
     return this.ctx.getImageData(0, 0, w, hgt);
   }
+  // De hele stelling van het bord lezen; het antwoord gaat naar app.pieces
+  read() {
+    this.reading = READS;
+    if (!this.stream) return; // de camera start nog: loop pakt het straks op
+    if (this.phase === 'corners') this.follow();
+    this.status(READING);
+  }
   // Steeds één beeld tegelijk naar de worker; het volgende gaat pas als het antwoord er is
   loop() {
     if (this.dead || !this.stream) return;
     this.loopT = setTimeout(() => this.loop(), TICK_MS);
     if (this.sent || this.phase !== 'follow' || this.video.paused) return;
+    if (this.reading) {
+      const image = this.grab();
+      if (!image) return;
+      this.sent = { size: `${image.width}x${image.height}` };
+      this.worker.postMessage({ image, read: true }, [image.data.buffer]);
+      return;
+    }
     const pos = this.app.position();
     if (pos.busy) { this.H = null; return; }
     const image = this.grab();
@@ -239,6 +256,13 @@ export class LiveCamera {
     const { fen, size } = this.sent || {};
     this.sent = null;
     if (this.dead || this.phase !== 'follow' || size !== this.size().join('x')) return;
+    if (r.state === 'read' || r.read) {
+      if (!this.reading) return;
+      if (!r.found && --this.reading) return;
+      this.reading = 0;
+      this.status(r.found ? 'Stelling gelezen. Controleer hem op het bord hierboven.' : 'Ik kon het bord niet goed zien. Houd het hele bord in beeld, wat meer van boven, en probeer het nog eens.', r.found ? 'ok' : 'warn');
+      return this.app.pieces(r.found?.pieces || null);
+    }
     if (r.state === 'error') return console.warn('Camera', r.message);
     this.H = r.H;
     this.doubt = new Set(r.doubt);
