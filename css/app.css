@@ -613,21 +613,27 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
    Het vak voor de uitspraak heeft een vaste hoogte, dus het bord verspringt niet per zet. */
 @media (max-width: 600px) {
   .analysis { --bar-h: 72px; --strip-h: 44px; --bars-h: 24px; min-height: 100lvh; padding-top: 6px; padding-bottom: 0; overflow-x: clip; }
-  .analysis .player-bar { height: var(--bars-h); font-size: 13px; }
+  /* beide spelers naast elkaar op één regel onder het bord: zo blijft er boven meer ruimte voor de uitspraak */
+  .analysis .board-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 5px; column-gap: 14px; }
+  .analysis .verdict, .analysis .board-wrap, .analysis .strip { grid-column: 1 / -1; }
+  .analysis #pb-top, .analysis #pb-bottom { grid-row: 3; }
+  .analysis .strip { grid-row: 4; }
+  .analysis .player-bar { height: var(--bars-h); font-size: 13px; padding-left: 0; gap: 6px; }
+  .analysis .player-bar .rating { display: none; }
   .analysis .player-bar .avatar { width: 20px; height: 20px; font-size: 9px; }
   .analysis .player-bar .avatar svg { width: 15px; height: 15px; }
   .analysis .player-bar .clock { font-size: 14px; min-width: 60px; padding: 1px 7px; }
   .analysis .verdict {
     display: block; width: calc(var(--board) + var(--eval-w) + var(--eval-gap));
-    height: clamp(128px, calc(100svh - var(--board) - 2 * var(--bars-h) - var(--strip-h) - var(--bar-h) - 48px), 230px);
+    height: clamp(128px, calc(100svh - var(--board) - var(--bars-h) - var(--strip-h) - var(--bar-h) - 34px), 230px);
   }
   .analysis .verdict .coach, .analysis .verdict .bubble { height: 100%; }
   .analysis .verdict .face, .analysis .verdict .bubble::before, .analysis .verdict .info-btn { display: none; }
   .analysis .verdict .bubble { display: flex; flex-direction: column; min-width: 0; padding: 8px 12px; line-height: 1.36; }
   .analysis .verdict .head { flex: none; margin-bottom: 3px; }
   .analysis .verdict .ttl { min-width: 0; line-height: 1.2; }
-  .analysis .verdict .txt { flex: 1; min-height: 0; overflow-y: auto; }
-  .analysis .verdict .txt.more { -webkit-mask-image: linear-gradient(#000 calc(100% - 22px), #0003); mask-image: linear-gradient(#000 calc(100% - 22px), #0003); }
+  .analysis .verdict .txt { flex: 1; min-height: 0; overflow: hidden; }
+  .analysis .verdict.grow { min-height: 0; height: auto; }
   .analysis .verdict .bestline { flex: none; display: flex; align-items: center; gap: 8px; margin-top: 5px; padding-top: 5px; border-top: 1px solid #0000001a; }
   .analysis .verdict .bestline b { flex: none; }
   .analysis .verdict .bl-moves { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -652,7 +658,7 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
   .analysis .panel { display: contents; }
   .analysis .panel-head, .analysis .panel-nav, .analysis .m-dup, .analysis .coach-actions:not(:has(> :not(.m-dup))) { display: none; }
   .analysis .panel-body, .analysis .panel-dock { width: 100%; flex: none; background: var(--panel); border-radius: var(--radius); border: 0; }
-  .analysis .panel-body { overflow: visible; margin-top: 12px; } /* ruimte tussen de zettenstrook en de knoppen */
+  .analysis .panel-body { overflow: visible; margin-top: 6px; } /* ruimte tussen de zettenstrook en de knoppen */
   .analysis .panel-dock { height: auto; }
   .analysis .panel-dock .movelist { display: none; }
   .analysis .m-tools { display: flex; width: 100%; gap: 6px; }
@@ -681,6 +687,7 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
 @media (max-width: 600px) and (max-device-height: 880px) {
   .analysis { --bars-h: 0px; }
   .analysis .player-bar { display: none; }
+  .analysis .strip { grid-row: 3; }
   .analysis .verdict { min-height: 110px; }
 }
 @media (max-width: 600px) and (max-device-height: 700px) {
