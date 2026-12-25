@@ -9,6 +9,7 @@ import { CLS, TAG_LABEL } from '../lib/review.js';
 import { clsIcon, ICON } from './icons.js';
 import * as aa from './auto-analyse.js';
 import { info, initInfo, GLOSSARY, glossaryHtml } from './glossary.js';
+import { advancedCard, renderBrilliant } from './stats-page.js';
 import { applyTheme, boardOptions, pieceOptions } from './theme.js';
 
 applyTheme();
@@ -56,7 +57,7 @@ async function route() {
   const [path, query] = hash.split('?');
   const params = new URLSearchParams(query || '');
   const parts = path.split('/').filter(Boolean);
-  $$('.topbar .navlink').forEach(a => a.classList.toggle('active', a.dataset.nav === (parts[0] || 'home')));
+  $$('.topbar .navlink').forEach(a => a.classList.toggle('active', a.dataset.nav === ({ briljant: 'inzichten' }[parts[0]] || parts[0] || 'home')));
   showActiveNav();
   window.scrollTo(0, 0);
   cleanupLive();
@@ -68,6 +69,7 @@ async function route() {
   cleanupOpenings();
   if (parts[0] === 'live') return renderLive(app, params);
   if (parts[0] === 'inzichten') return renderInsights();
+  if (parts[0] === 'briljant') return renderBrilliant(app);
   if (parts[0] === 'pgn') return renderPgn();
   if (parts[0] === 'uitleg') return renderUitleg();
   return renderHome();
@@ -451,6 +453,11 @@ async function renderInsights() {
     <div class="card"><div class="section-title">Alle zetten (jij)</div><div class="bars" style="margin-top:10px">
       ${['brilliant', 'great', 'tricky', 'book', 'best', 'excellent', 'good', 'inaccuracy', 'mistake', 'miss', 'blunder'].map(k => `<div class="bar"><span style="display:flex;gap:8px;align-items:center">${clsIcon(k, 18)} ${CLS[k].label}</span><div class="track"><div style="background:${CLS[k].color};width:${(100 * sum(k) / Math.max(1, ...['best', 'good', 'excellent', 'blunder'].map(sum))).toFixed(0)}%"></div></div><b>${sum(k)}</b></div>`).join('')}
     </div></div>`;
+  const gems = sum('brilliant');
+  $('.card', root).after(
+    h(`<a class="card gem-link" href="#/briljant">${clsIcon('brilliant', 34)}<div><b>${gems ? `${gems} briljante ${gems === 1 ? 'zet' : 'zetten'}` : 'Briljante zetten'}</b><div class="muted small">Bekijk je verzameling mooiste zetten</div></div><span class="go">${ICON.next}</span></a>`),
+    advancedCard(all),
+  );
 }
 
 // ---------- PGN plakken ----------

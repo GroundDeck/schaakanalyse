@@ -11,6 +11,8 @@ export const BRUSHES = {
   bad: { key: 'bad', color: '#fa412d', opacity: 0.7, lineWidth: 10 },
   tactic: { key: 'tac', color: '#ffaa00', opacity: 0.8, lineWidth: 12 },
 };
+// Gekleurde velden bij de uitleg: rood = doel of gevaar, bruin = eigen stukken die samenwerken.
+export const markSquares = squares => new Map(squares.map(([sq, kind]) => [sq, `mark-${kind}`]));
 export const EVALBAR_HTML = '<div class="evalbar" id="evalbar" title="Wie staat er beter? Hoe meer wit, hoe beter wit staat. Midden = gelijk. Het getal is het voordeel in pionnen."><div class="fill"></div><span class="num top"></span><span class="num bottom"></span></div>';
 
 export const uciMove = u => ({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });

@@ -5,12 +5,13 @@ import { attachArrows } from './arrows.js';
 import { tacticArrows } from '../lib/tactics.js';
 import { gameTakeaways } from '../lib/game-summary.js';
 import { Chess } from '../vendor/chess.js';
-import { parseGame, material, PIECE_NAME, START_FEN } from '../lib/game.js';
+import { parseGame, material, PIECE_NAME, START_FEN, pvToSan, formatLine } from '../lib/game.js';
 import { reviewGame, CLS, CLS_ORDER, BAD, SPECIAL, fmtEval, winPct, lineEval, fenAt, TAG_LABEL } from '../lib/review.js';
 import { explainCandidate, candidateClass } from '../lib/explain-move.js';
 import { analyseGameRecord, withPerspective, recordOf, recordWithPerspective, reviewOptions } from '../lib/analyse-game.js';
 import { colorOf } from '../lib/chesscom.js';
 import * as aa from './auto-analyse.js';
+import { gameRating, skillGrades, baseline, SKILLS, SKILL_NL } from '../lib/skills.js';
 import { info } from './glossary.js';
 import { BOT_LEVELS, levelById, levelForRating, pickBotMove } from '../lib/bot.js';
 import { clsIcon, CLS_HELP, ICON } from './icons.js';
@@ -19,7 +20,7 @@ import * as store from './store.js';
 import { gameOfReview } from './live-store.js';
 import { createEngine, borrowEngines, returnEngines, poolSize, LiveAnalyser } from './engine-web.js';
 import { playSound, playMove, soundEnabled } from './sound.js';
-import { PREVIEW_BLUE, BRUSHES, EVALBAR_HTML, uciMove, arrow, squarePos, clsBadge, paintEvalBar, gameOverText, hexA } from './board-ui.js';
+import { PREVIEW_BLUE, BRUSHES, markSquares, EVALBAR_HTML, uciMove, arrow, squarePos, clsBadge, paintEvalBar, gameOverText, hexA } from './board-ui.js';
 
 const esc = s => escRaw(figText(s));
 const CELEBRATE_MS = 1900; // duur van de animatie bij Briljant/Geweldig/Lastig (gelijk aan css/app.css)
@@ -37,7 +38,6 @@ const VERB = {
   book: 'is een boekzet', forced: 'is gedwongen', inaccuracy: 'is onnauwkeurig', mistake: 'is een fout',
   miss: 'is een gemiste kans', blunder: 'is een blunder',
 };
-const PHASE_NL = { opening: 'Opening', middlegame: 'Middenspel', endgame: 'Eindspel' };
 const GOODISH = ['brilliant', 'great', 'tricky', 'best', 'excellent', 'good', 'book', 'forced'];
 
 let activeView = null;
@@ -190,6 +190,7 @@ class ReviewView {
     window.removeEventListener('keydown', this.onKey);
     window.removeEventListener('resize', this.onResize);
     clearTimeout(this.resizeT);
+    clearTimeout(this.autoT);
     this.live.cancel();
     this.live.enginePromise?.then(e => e.terminate());
     if (this.play) this.play.token++;
@@ -350,6 +351,7 @@ class ReviewView {
     let lm = null;
     let movable = 'both';
     const shapes = [];
+    let squares = [];
     if (this.preview) {
       lastMove = this.preview.lastMove;
       if (this.preview.ply) shapes.push(...this.tactics(this.preview.ply));
@@ -380,6 +382,11 @@ class ReviewView {
         if (this.mode === 'review' && this.showBest && m.bestUci && m.bestUci !== m.uci) shapes.push(arrow(m.bestUci, 'best'));
         // oranje pijlen als de zet een tactiek maakt (vork, aftrekschaak, penning …)
         shapes.push(...this.tactics(this.ply));
+        // pijlen en velden bij de uitleg: waar valt de zet op aan, wat dekt hij, of hoe wordt hij afgestraft (rood)
+        if (this.mode === 'review') {
+          squares = m.show.squares;
+          shapes.push(...m.show.arrows.filter(a => !shapes.some(x => x.orig === a.orig && (x.dest === a.dest || x.heads?.includes(a.dest)))));
+        }
       }
     }
     const holder = $('#bholder', this.root);
@@ -392,7 +399,7 @@ class ReviewView {
         dests.get(mv.from).push(mv.to);
       }
     }
-    this.cg.set({ fen, turnColor: turn, lastMove, check: chess.inCheck() ? turn : false, movable: { color: movable, dests } });
+    this.cg.set({ fen, turnColor: turn, lastMove, check: chess.inCheck() ? turn : false, movable: { color: movable, dests }, highlight: { custom: markSquares(squares) } });
     this.cg.setAutoShapes(shapes);
     this.drawOverlay();
   }
@@ -545,7 +552,7 @@ class ReviewView {
         // Kan het in beide stellingen? Kijk naar de zin: "kon/was/stond/beter" = vóór de zet,
         // "kan/kunt/kans voor jou" = het antwoord erna. Anders: is het de gespeelde zet zelf, dan bedoelt
         // de tekst bijna altijd het antwoord van de tegenstander ("♘xe4 slaat hem").
-        const sentence = text.slice(0, start).split(/[.!?]s/).pop().toLowerCase();
+        const sentence = text.slice(0, start).split(/[.!?]\s/).pop().toLowerCase();
         const mv0 = hits[0].mv;
         if (/(kan|kunt|kun)|kans voor jou/.test(sentence)) hit = hits[1];
         else if (/(kon|was|stond|beter)/.test(sentence)) hit = hits[0];
@@ -683,7 +690,7 @@ class ReviewView {
     if (great) parts.push(`Je speelde ${great} geweldige zet${great > 1 ? 'ten' : ''}!`);
     if (s.counts.tricky) parts.push(`${s.counts.tricky === 1 ? 'Eén zet was' : `${s.counts.tricky} zetten waren`} lastig voor je tegenstander.`);
     const worst = mine.filter(m => BAD.includes(m.cls)).sort((a, b) => b.loss - a.loss)[0];
-    if (worst) parts.push(`Grootste leermoment: <b>${this.gameLink(worst.ply, this.moveLabel(worst))}</b>. ${this.linkify(worst.text, worst.ply)}`);
+    if (worst) parts.push(`Grootste leermoment: <b>${this.gameLink(worst.ply, this.moveLabel(worst))}</b>. ${this.linkify(worst.brief, worst.ply)}`);
     const tags = Object.entries(s.tags).filter(([t]) => t !== 'delivered_mate').sort((a, b) => b[1] - a[1]);
     if (tags.length && !this.a.playerColor) parts.push(`Let vooral op: <b>${esc(TAG_LABEL[tags[0][0]] || tags[0][0])}</b> (${tags[0][1]}×).`);
     return parts.join(' ');
@@ -702,19 +709,19 @@ class ReviewView {
       const b = sb.counts[k] || 0;
       return `<tr class="cls-row ${a + b === 0 ? 'zero' : ''}" title="${esc(CLS_HELP[k])}"><td class="label" style="color:${CLS[k].color}">${CLS[k].label}</td><td class="cnt" style="color:${a ? CLS[k].color : ''}">${a}</td><td class="ic">${clsIcon(k, 22)}</td><td class="cnt" style="color:${b ? CLS[k].color : ''}">${b}</td></tr>`;
     }).join('');
-    const phaseRow = ph => {
-      const icon = acc => acc === undefined ? '<span class="muted">–</span>' : clsIcon(phaseCls(acc), 22);
-      if (sw.phaseAcc[ph] === undefined && sb.phaseAcc[ph] === undefined) return '';
-      return `<tr class="cls-row"><td class="label">${PHASE_NL[ph]}</td><td>${icon(sw.phaseAcc[ph])}</td><td></td><td>${icon(sb.phaseAcc[ph])}</td></tr>`;
-    };
-    body.append(h(`<table class="acc-table">
+    const table = h(`<table class="acc-table">
       <tr><td class="label">Spelers</td><td class="pname">${this.playerName('w')}</td><td></td><td class="pname">${this.playerName('b')}</td></tr>
       <tr><td class="label">Nauwkeurigheid ${info('accuracy')}</td><td><span class="acc-box w">${sw.accuracy ?? '–'}</span></td><td></td><td><span class="acc-box b">${sb.accuracy ?? '–'}</span></td></tr>
       <tr><td colspan="4"><div class="sep"></div></td></tr>
       ${rows}
       <tr><td colspan="4"><div class="sep"></div></td></tr>
-      ${phaseRow('opening')}${phaseRow('middlegame')}${phaseRow('endgame')}
-    </table>`));
+      <tr><td class="label">Partijrating ${info('gamerating')}</td><td><span class="acc-box w" data-gr="w"></span></td><td></td><td><span class="acc-box b" data-gr="b"></span></td></tr>
+      <tr><td colspan="4"><div class="sep"></div></td></tr>
+      <tr><td colspan="4" class="adv-title">Vaardigheden ${info('skills')}</td></tr>
+      ${SKILLS.map(k => `<tr class="cls-row"><td class="label">${SKILL_NL[k]}</td><td data-sk="w-${k}"></td><td></td><td data-sk="b-${k}"></td></tr>`).join('')}
+    </table>`);
+    this.paintSkills(table);
+    body.append(table);
     if (r.opening) body.append(h(`<div class="muted">Opening: <b style="color:#fff">${esc(r.opening.name)}</b> (${esc(r.opening.eco)})</div>`));
     const resume = this.ply > 0;
     const start = h(`<button class="btn btn-green">${ICON.star} ${resume ? `Verder met review (zet ${this.review.moves[this.ply - 1].moveNo})` : 'Start review'}</button>`);
@@ -727,7 +734,7 @@ class ReviewView {
       body.append(h(`<div class="section-title">Belangrijke momenten <span class="hint">${pc ? 'van jou' : ''} – klik om erheen te gaan</span></div>`));
       const list = h('<div class="moments"></div>');
       for (const m of key.slice(0, 12)) {
-        const b = h(`<button class="moment">${clsIcon(m.cls, 20)}<span class="mv">${esc(this.moveLabel(m))}</span><span class="txt">${this.linkify(m.text, m.ply)}</span></button>`);
+        const b = h(`<button class="moment">${clsIcon(m.cls, 20)}<span class="mv">${esc(this.moveLabel(m))}</span><span class="txt">${this.linkify(m.brief, m.ply)}</span></button>`);
         b.addEventListener('click', () => { this.mode = 'review'; this.goTo(m.ply); });
         list.append(b);
       }
@@ -736,6 +743,30 @@ class ReviewView {
     body.append(this.legend());
     body.append(h(`<div class="muted small" style="margin-top:6px">Wijkt het af van chess.com? ${info('chesscom')}</div>`));
     if (!this.practice) body.append(this.gameTools());
+  }
+
+  // Partijrating en vaardigheden. Eerst met vaste gemiddelden, daarna vergeleken met je andere partijen.
+  paintSkills(table) {
+    const paint = base => {
+      for (const c of ['w', 'b']) {
+        const sum = this.review.summary[c];
+        const rating = +(c === 'w' ? this.a.white : this.a.black)?.rating || null;
+        $(`[data-gr="${c}"]`, table).textContent = gameRating(sum.accuracy, sum.moves, rating, base) ?? '–';
+        const grades = skillGrades(sum.skills, rating, base);
+        for (const k of SKILLS) $(`[data-sk="${c}-${k}"]`, table).innerHTML = grades[k] ? `<span title="${CLS[grades[k]].label}">${clsIcon(grades[k], 22)}</span>` : '<span class="muted">–</span>';
+      }
+    };
+    paint(null);
+    this.history().then(all => { if (table.isConnected && all.length) paint(baseline(all)); });
+  }
+
+  // Eerdere analyses waarin jouw kant bekend is, nieuwste eerst
+  history() {
+    this.historyP ||= store.allAnalyses()
+      .then(all => all.filter(a => a.id !== this.a.id && a.playerColor && a.review)
+        .sort((x, y) => (y.endTime || Date.parse(y.date) / 1000 || 0) - (x.endTime || Date.parse(x.date) / 1000 || 0)))
+      .catch(() => []);
+    return this.historyP;
   }
 
   // "Kort samengevat": fases, je valkuil (ook vergeleken met eerdere partijen) + tip, je sterkste moment.
@@ -750,13 +781,7 @@ class ReviewView {
         : esc(it.text)}</li>`).join('');
     };
     paint([]);
-    if (!this.historyP) {
-      this.historyP = store.allAnalyses()
-        .then(all => all.filter(a => a.id !== this.a.id && a.playerColor && a.review)
-          .sort((x, y) => (y.endTime || Date.parse(y.date) / 1000 || 0) - (x.endTime || Date.parse(x.date) / 1000 || 0)))
-        .catch(() => []);
-    }
-    this.historyP.then(hist => { if (box.isConnected && hist.length) paint(hist); });
+    this.history().then(hist => { if (box.isConnected && hist.length) paint(hist); });
     return box;
   }
 
@@ -807,13 +832,24 @@ class ReviewView {
       body.append(this.coach(`<div class="head">Beginstelling</div><div>Loop met ▶ (of de pijltjestoetsen) door de partij. Bij elke zet zie ik hoe goed hij was, en welke zetten óók goed waren en waarom.</div>`));
     } else {
       const ev = m.evalAfter;
-      const best = !hide && BAD.includes(m.cls) && m.bestLineSan ? `<div class="bestline"><b>Beste was:</b> ${this.linkify(m.bestLineSan, this.ply)}</div>` : '';
-      body.append(this.coach(`<div class="head">${clsIcon(m.cls, 24)}<span title="${escRaw(sanWords(m.san))}">${esc(this.moveLabel(m))} ${VERB[m.cls]}</span><span class="ev ${evClass(ev)}" title="${escRaw(evalWords(ev))}">${esc(fmtEval(ev))}</span>${info('eval')}</div>
-        <div>${this.linkify(m.text, this.ply, { hide })}</div>${best}<div class="words">${esc(evalWords(ev))}</div>`));
+      const why = !hide && m.bestWhy ? ` ${this.linkify(m.bestWhy, this.ply)}` : '';
+      const bestPv = this.a.positions[this.ply - 1]?.lines?.[0]?.pv || [];
+      const bestLine = formatLine(fenAt(this.game, this.ply - 1), pvToSan(fenAt(this.game, this.ply - 1), bestPv, 5));
+      const best = !hide && m.bestLineSan && (why || BAD.includes(m.cls))
+        ? `<div class="bestline"><b>${BAD.includes(m.cls) ? 'Beste was' : 'Sterker was'}:</b> ${this.linkify(bestLine, this.ply)}.${why} <button type="button" class="play-line" title="Speel deze zetten af op het bord">▶ Bekijk</button></div>` : '';
+      const coach = this.coach(`<div class="head">${clsIcon(m.cls, 24)}<span title="${escRaw(sanWords(m.san))}">${esc(this.moveLabel(m))} ${VERB[m.cls]}</span><span class="ev ${evClass(ev)}" title="${escRaw(evalWords(ev))}">${esc(fmtEval(ev))}</span>${info('eval')}</div>
+        <div>${this.linkify(best ? m.text.replace(/ (?:Beter(?: voor .+?)? was|Nog sterker was) .*$/, '') : m.text, this.ply, { hide })}</div>${best}<div class="words">${esc(evalWords(ev))}</div>`);
+      $('.play-line', coach)?.addEventListener('click', () => this.playLine(bestPv.slice(0, 7)));
+      body.append(coach);
       const actions = h('<div class="coach-actions"></div>');
       const tog = h(`<button class="btn btn-small" title="Pijl, beste zet in de uitleg en de lijst met goede zetten">${hide ? ICON.eye : ICON.bulb} ${hide ? 'Toon' : 'Verberg'} beste zet</button>`);
       tog.addEventListener('click', () => this.setShowBest(!this.showBest));
       actions.append(tog);
+      if (m.show.line.length > 1) {
+        const show = h(`<button class="btn btn-small" title="Speel af wat er na deze zet gebeurt">${ICON.next} Laat zien</button>`);
+        show.addEventListener('click', () => this.playLine(m.show.line));
+        actions.append(show);
+      }
       if (BAD.includes(m.cls)) {
         const b = h(`<button class="btn btn-small">${ICON.retry} Probeer opnieuw</button>`);
         b.addEventListener('click', () => this.startRetry());
@@ -855,7 +891,10 @@ class ReviewView {
       if (!lines.length) { el.append(h('<div class="loading">Engine rekent…</div>')); return; }
       const best = lines[0];
       let playedShown = false;
+      const seen = new Set(); // tijdens het rekenen kan dezelfde zet even twee keer in de lijst staan
       for (const l of lines) {
+        if (seen.has(l.uci)) continue;
+        seen.add(l.uci);
         const { cls } = candidateClass(best, l, mover);
         const why = this.explain(fen, l);
         const isPlayed = l.uci === playedUci;
@@ -864,7 +903,7 @@ class ReviewView {
       }
       if (playedUci && !playedShown && playedMove) {
         const why = this.explain(fen, { uci: playedUci, pv: [] });
-        el.append(this.candRow({ fen, uci: playedUci, san: playedMove.san, cls: playedMove.cls, ev: playedMove.evalAfter, evStr: playedMove.evalAfterStr, why: playedMove.text || why.main, played: true, mine }));
+        el.append(this.candRow({ fen, uci: playedUci, san: playedMove.san, cls: playedMove.cls, ev: playedMove.evalAfter, evStr: playedMove.evalAfterStr, why: playedMove.brief || why.main, played: true, mine }));
       }
       if (!done) el.append(h('<div class="loading">Engine rekent verder…</div>'));
     };
@@ -985,6 +1024,21 @@ class ReviewView {
     this.liveEval = null;
     this.update();
     playMove(hist[hist.length - 1]);
+  }
+
+  // Een variant vanaf de stelling vóór de huidige zet vanzelf afspelen. Doet de lezer zelf iets, dan stopt het.
+  playLine(ucis) {
+    this.startExplore(fenAt(this.game, this.ply - 1), ucis[0], ucis);
+    const x = this.explore;
+    const step = n => {
+      clearTimeout(this.autoT);
+      this.autoT = setTimeout(() => {
+        if (this.explore !== x || this.linePos() !== n || n >= (x.line?.ucis.length || 0) || this.preview) return;
+        this.exploreTo(n + 1);
+        step(n + 1);
+      }, 1100);
+    };
+    step(1);
   }
 
   lineInfo(fen, ucis) {
@@ -1439,15 +1493,6 @@ class ReviewView {
     }
     body.append(h(`<p class="muted small">Het niveau is een benadering. Op ~300 tot ~1100 maakt de computer expres fouten, ongeveer zo vaak als spelers van dat niveau (op ~300: ongeveer 1 op de 11 zetten een blunder). Vanaf ~1500 gebruikt hij de ingebouwde sterkteregeling van Stockfish.${p.hints ? ` Hints gebruikt: ${p.hints}.` : ''}</p>`));
   }
-}
-
-function phaseCls(acc) {
-  if (acc >= 90) return 'best';
-  if (acc >= 80) return 'excellent';
-  if (acc >= 65) return 'good';
-  if (acc >= 50) return 'inaccuracy';
-  if (acc >= 35) return 'mistake';
-  return 'blunder';
 }
 
 function playOverText(chess, userColor) {

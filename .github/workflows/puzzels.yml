@@ -1,0 +1,32 @@
+name: Puzzels
+# Haalt de open puzzels van Lichess (CC0) op en zet een keuze daaruit in data/puzzles.json.
+# Met de hand starten (Actions -> Puzzels -> Run workflow); het resultaat komt als commit op die branch.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-dviquq]
+    paths: [scripts/puzzels.mjs]
+permissions:
+  contents: write
+jobs:
+  puzzels:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sudo apt-get install -y zstd
+      - name: Ophalen en kiezen
+        run: |
+          set -eo pipefail
+          curl -fsSL https://database.lichess.org/lichess_db_puzzle.csv.zst | zstdcat | node scripts/puzzels.mjs
+          ls -l data/puzzles.json
+      - name: Opslaan
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/puzzles.json
+          git diff --cached --quiet || git commit -m "Puzzels bijgewerkt uit de open database van Lichess"
+          git push
