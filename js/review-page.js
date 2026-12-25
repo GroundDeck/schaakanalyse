@@ -735,9 +735,23 @@ class ReviewView {
     box.append(coach);
     const txt = $('.txt', coach);
     if (!txt) return;
-    const more = () => txt.classList.toggle('more', txt.scrollHeight - txt.clientHeight - txt.scrollTop > 4);
-    txt.addEventListener('scroll', more, { passive: true });
-    more();
+    this.fitVerdict();
+  }
+
+  // De hele uitleg moet in het vak passen, zonder scrollen: eerst wat kleinere letters.
+  // Past het dan nog niet, dan groeit het vak voor deze ene zet.
+  fitVerdict() {
+    const box = $('#verdict', this.root);
+    const txt = $('.txt', box);
+    box.classList.remove('grow');
+    if (!txt) return;
+    txt.style.fontSize = '';
+    const tooLong = () => txt.scrollHeight > txt.clientHeight + 1;
+    for (const size of [14, 13.5, 13]) {
+      if (!tooLong()) return;
+      txt.style.fontSize = `${size}px`;
+    }
+    if (tooLong()) box.classList.add('grow');
   }
 
   buildStrip() {
@@ -1007,24 +1021,27 @@ class ReviewView {
       this.say(body, this.coach(`<div class="head">Beginstelling</div><div class="txt">Loop met ▶ (of de pijltjestoetsen) door de partij. Bij elke zet zie ik hoe goed hij was, en welke zetten óók goed waren en waarom.</div>`));
     } else {
       const ev = m.evalAfter;
-      const why = !hide && m.bestWhy ? ` ${this.linkify(m.bestWhy, this.ply)}` : '';
+      // telefoon: de reden staat los van de regel "Beste was", dus noem de zet zelf in plaats van "Die zet"
+      const why = !hide && m.bestWhy ? ` ${this.linkify(this.phone ? m.bestWhy.replace(/^Die zet/, m.bestSan) : m.bestWhy, this.ply)}` : '';
       const bestPv = this.a.positions[this.ply - 1]?.lines?.[0]?.pv || [];
       const bestLine = formatLine(fenAt(this.game, this.ply - 1), pvToSan(fenAt(this.game, this.ply - 1), bestPv, 5));
       const label = BAD.includes(m.cls) ? 'Beste was' : 'Sterker was';
       const showLine = !hide && m.bestLineSan && (why || BAD.includes(m.cls) || (this.phone && m.bestUci !== m.uci && m.cls !== 'book'));
-      const text = this.linkify(showLine ? m.text.replace(/ (?:(?:Beter(?: voor .+?)? was|Nog sterker was) .*|\S+ was net iets beter\.)$/, '') : m.text, this.ply, { hide });
+      // telefoon: "Een fout." of "Uitstekend van Jan." staat al in de kop erboven
+      const short = t => (this.phone ? t.replace(/^(?:De beste zet|Uitstekend|Goede zet|Een fout|Niet de beste keuze|Gemiste kans)(?: van [^\s.]+)?\. (?=\S)/, '') : t);
+      const text = this.linkify(short(showLine ? m.text.replace(/ (?:(?:Beter(?: voor .+?)? was|Nog sterker was) .*|\S+ was net iets beter\.)$/, '') : m.text), this.ply, { hide });
       const play = (t, title) => `<button type="button" class="play-line" title="${title}">${t}</button>`;
       let best = '';
       // telefoon: de beste zet staat altijd in beeld op een vaste regel onderin het vak, de reden loopt mee in de tekst
-      if (showLine && this.phone) best = `<div class="bestline one"><b>${label}</b><span class="bl-moves">${this.linkify(bestLine, this.ply)}</span>${play('▶ Bekijk', 'Speel deze zetten af op het bord')}</div>`;
-      else if (showLine) best = `<div class="bestline"><b>${label}:</b> ${this.linkify(bestLine, this.ply)}.${why} ${play('▶ Bekijk', 'Speel deze zetten af op het bord')}</div>`;
+      if (showLine && this.phone) best = `<div class="bestline one"><b>${label}</b><span class="bl-moves">${this.linkify(bestLine, this.ply)}</span>${play('Bekijk', 'Loop zelf zet voor zet door deze variant')}</div>`;
+      else if (showLine) best = `<div class="bestline"><b>${label}:</b> ${this.linkify(bestLine, this.ply)}.${why} ${play('Bekijk', 'Loop zelf zet voor zet door deze variant')}</div>`;
       const retryLine = this.phone && hide && BAD.includes(m.cls) ? '<div class="bestline one"><span class="bl-moves">Zie jij een betere zet?</span><button type="button" class="play-line" data-retry>Probeer opnieuw</button></div>' : '';
       const end = this.endHere();
       const endLine = end ? `<div class="end-line"><b>${esc(end.title)}</b> ${escRaw(this.endSub(end))}</div>` : '';
       const coach = this.coach(`${endLine}<div class="head">${clsIcon(m.cls, 24)}<span class="ttl" title="${escRaw(sanWords(m.san))}">${esc(this.moveLabel(m))} ${VERB[m.cls]}</span><span class="ev ${evClass(ev)}" title="${escRaw(evalWords(ev))}">${esc(fmtEval(ev))}</span>${info('eval')}</div>
         <div class="txt">${text}${this.phone && showLine ? why : ''}</div>${best}${retryLine}`);
       $('[data-retry]', coach)?.addEventListener('click', () => this.startRetry());
-      $('.play-line:not([data-retry])', coach)?.addEventListener('click', () => this.playLine(bestPv.slice(0, 7)));
+      $('.play-line:not([data-retry])', coach)?.addEventListener('click', () => this.startExplore(fenAt(this.game, this.ply - 1), bestPv[0], bestPv.slice(0, 7)));
       this.say(body, coach);
       const actions = h('<div class="coach-actions"></div>');
       const tog = h(`<button class="btn btn-small m-dup" title="Pijl, beste zet in de uitleg en de lijst met goede zetten">${hide ? ICON.eye : ICON.bulb} ${hide ? 'Toon' : 'Verberg'} beste zet</button>`);
