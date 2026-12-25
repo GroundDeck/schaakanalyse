@@ -321,6 +321,15 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(255,
 .cls-row td.label { display: flex; align-items: center; gap: 0; }
 .cls-row .cnt { font-weight: 800; font-size: 15px; }
 .cls-row.zero .cnt { color: #ffffff30; }
+/* soort zet aanklikken = alle zetten van die soort */
+.cls-row.can-open { cursor: pointer; }
+.cls-row.can-open:hover, .cls-row.open { background: #ffffff0d; }
+.cls-row .label button { display: flex; align-items: center; gap: 6px; padding: 5px 0; font-weight: inherit; text-align: left; }
+.cls-row .label button svg { width: 13px; height: 13px; color: var(--text-3); transform: rotate(-90deg); transition: transform .15s; }
+.cls-row.open .label button svg { transform: rotate(90deg); }
+.acc-table .cls-moves td { padding: 4px 0 12px; text-align: left; }
+.cls-moves .who { display: flex; align-items: center; gap: 6px; font-weight: 700; margin-top: 6px; }
+.cls-moves .moment { width: 100%; }
 .cls-row td.ic { width: 34px; }
 .cls-row td.ic .cls-icon { width: 22px; height: 22px; vertical-align: middle; }
 .sep { height: 1px; background: var(--line); margin: 4px 0; }
