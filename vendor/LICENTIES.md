@@ -8,6 +8,7 @@
 | ../css/pieces.css: modern | cburnett (Colin M.L. Burnett), kleuren/randen aangepast | - | GPL-2.0+ |
 | ../css/pieces.css: merida | Armando Hernandez Marroquin, via lichess-org/lila | - | GPL-2.0+ |
 | ../css/pieces.css: chessnut | github.com/LexLuengas/chessnut-pieces, via lichess-org/lila | - | Apache-2.0 |
+| ../data/puzzles.json | database.lichess.org (keuze door scripts/puzzels.mjs) | 2026-12 | CC0 |
 | ../data/openings.json | github.com/lichess-org/chess-openings | master | CC0 |
 
 De extensie als geheel valt daardoor onder GPL-3.0 (zie ../LICENSE). De broncode van de app zit leesbaar in het pakket; de broncode van Stockfish staat op github.com/nmrugg/stockfish.js en github.com/official-stockfish/Stockfish, die van chessground op github.com/lichess-org/chessground.
