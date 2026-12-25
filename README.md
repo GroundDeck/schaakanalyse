@@ -4,6 +4,8 @@ Analyse van je **afgelopen** chess.com-partijen, zoals Game Review, maar gratis 
 
 - **Analyse per zet:** Stockfish 19 (lite, WASM) draait in je eigen browser. Elke zet krijgt een beoordeling (Briljant … Blunder) met uitleg, voor jou én voor je tegenstander.
 - **Uitleg die laat zien waarom:** per zet lees je wat de zet doet (penning, vork, centrum, dekken, dreiging …), waarom hij goed of slecht is en waarom een andere zet beter was. Pijlen en gekleurde velden wijzen het aan, en met **Laat zien** speelt het bord het vervolg af.
+- **Op je telefoon:** de uitspraak staat boven het bord, met de zetten als schuifstrook en grote knoppen voor terug en verder eronder, zodat alles tegelijk in beeld past.
+- **Duidelijk einde:** bij de laatste zet laat het bord zien of het mat, opgave, tijd of remise is en wie er wint.
 - **Partijrating en vaardigheden:** per partij een schatting van je niveau en een beoordeling voor opening, tactiek, strategie en eindspel, voor jou én je tegenstander. Bij **Inzichten** staan ze over al je partijen, met de trend.
 - **Briljante zetten:** een verzameling van je mooiste zetten.
 - **Goede zetten per stelling** met de reden erbij; beweeg erover om ze op het bord te zien.

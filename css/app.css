@@ -149,6 +149,38 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
   .board-holder .overlay .cel-square, .board-holder .overlay .cel-label { display: none; }
   .board-holder .overlay .badge.pop { animation: none; }
 }
+/* einde van de partij: bordje met de uitslag (verdwijnt na ruim 3 s) en een blijvend teken bij beide koningen */
+.end-banner {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 2; width: max-content; max-width: 88%;
+  display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; padding: 16px 28px 18px;
+  background: #fff; color: #222; border-radius: 14px; box-shadow: 0 10px 34px rgba(0,0,0,.55);
+  opacity: 0; animation: end-banner 3.8s ease-out forwards;
+}
+.end-banner .ic { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--green); color: #fff; font-size: 28px; font-weight: 800; }
+.end-banner.draw .ic { background: #8b8987; }
+.end-banner .ic svg { width: 32px; height: 32px; }
+.end-banner b { font-size: 26px; line-height: 1.25; }
+.end-banner .sub { font-size: 15px; font-weight: 600; color: #555; }
+.end-king { position: absolute; width: 12.5%; height: 12.5%; animation: end-king .5s ease-out backwards; }
+.end-king.won { background: rgba(129, 182, 76, .4); }
+.end-king.lost { background: rgba(250, 65, 45, .4); }
+.end-king.draw { background: rgba(160, 157, 153, .4); }
+.board-holder .overlay .end-king { z-index: -1; }
+.end-king span {
+  position: absolute; left: -8%; top: -8%; width: 46%; height: 46%; border-radius: 50%; display: grid; place-items: center;
+  background: #8b8987; color: #fff; font-weight: 800; font-size: calc(var(--board, 480px) * .036); line-height: 1; box-shadow: 0 1px 4px rgba(0,0,0,.5);
+}
+.end-king.won span { background: var(--green); }
+.end-king.lost span { background: #fa412d; }
+.end-king svg { width: 72%; height: 72%; }
+.coach .bubble .end-line { margin: 0 0 6px; padding: 3px 9px; border-radius: 5px; background: #e6f2d9; color: #2c5a0c; }
+@keyframes end-banner { 0% { opacity: 0; scale: .5; } 9% { opacity: 1; scale: 1.06; } 14%, 88% { opacity: 1; scale: 1; } 100% { opacity: 0; scale: .92; } }
+@keyframes end-king { from { opacity: 0; scale: .4; } }
+@media (prefers-reduced-motion: reduce) {
+  .end-banner { animation-name: end-banner-calm; }
+  .end-king { animation: none; }
+}
+@keyframes end-banner-calm { 0%, 90% { opacity: 1; } 100% { opacity: 0; } }
 /* voorbeeld-bord (bij bewegen over een zet): blauwe rand + label bovenin */
 .board-holder.previewing::after {
   content: ""; position: absolute; inset: 0; border-radius: 3px; pointer-events: none; z-index: 4;
@@ -568,6 +600,91 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
   .cand { grid-template-columns: 20px 62px 48px minmax(0, 1fr); gap: 6px; }
   .op-colors { padding: 10px 12px 0; }
   .op-fam { grid-template-columns: minmax(0, 1fr) 90px 40px; }
+}
+
+/* ---------- partij-analyse op tablet staand en telefoon ---------- */
+.verdict, .strip, .m-tools, .m-bar { display: none; }
+@media (min-width: 601px) and (max-width: 900px), (orientation: portrait) and (min-width: 601px) and (max-width: 1100px) {
+  /* begin, einde en draaien klein aan de linkerkant, zodat je ze niet per ongeluk raakt */
+  .analysis .panel-nav [data-nav="prev"] { order: 1; flex: 2; margin-left: 24px; }
+  .analysis .panel-nav [data-nav="next"] { order: 2; flex: 3; }
+}
+/* Telefoon, zoals bij chess.com: uitspraak, bord, zettenstrook en knoppen passen samen precies in beeld.
+   Het vak voor de uitspraak heeft een vaste hoogte, dus het bord verspringt niet per zet. */
+@media (max-width: 600px) {
+  .analysis { --bar-h: 72px; --strip-h: 44px; --bars-h: 24px; min-height: 100lvh; padding-top: 6px; padding-bottom: 0; overflow-x: clip; }
+  .analysis .player-bar { height: var(--bars-h); font-size: 13px; }
+  .analysis .player-bar .avatar { width: 20px; height: 20px; font-size: 9px; }
+  .analysis .player-bar .avatar svg { width: 15px; height: 15px; }
+  .analysis .player-bar .clock { font-size: 14px; min-width: 60px; padding: 1px 7px; }
+  .analysis .verdict {
+    display: block; width: calc(var(--board) + var(--eval-w) + var(--eval-gap));
+    height: clamp(128px, calc(100svh - var(--board) - 2 * var(--bars-h) - var(--strip-h) - var(--bar-h) - 48px), 230px);
+  }
+  .analysis .verdict .coach, .analysis .verdict .bubble { height: 100%; }
+  .analysis .verdict .face, .analysis .verdict .bubble::before, .analysis .verdict .info-btn { display: none; }
+  .analysis .verdict .bubble { display: flex; flex-direction: column; min-width: 0; padding: 8px 12px; line-height: 1.36; }
+  .analysis .verdict .head { flex: none; margin-bottom: 3px; }
+  .analysis .verdict .ttl { min-width: 0; line-height: 1.2; }
+  .analysis .verdict .txt { flex: 1; min-height: 0; overflow-y: auto; }
+  .analysis .verdict .txt.more { -webkit-mask-image: linear-gradient(#000 calc(100% - 22px), #0003); mask-image: linear-gradient(#000 calc(100% - 22px), #0003); }
+  .analysis .verdict .bestline { flex: none; display: flex; align-items: center; gap: 8px; margin-top: 5px; padding-top: 5px; border-top: 1px solid #0000001a; }
+  .analysis .verdict .bestline b { flex: none; }
+  .analysis .verdict .bl-moves { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .analysis .verdict .play-line { flex: none; padding: 5px 10px; }
+  .analysis .verdict .retry-msg { padding: 8px 10px; }
+  .analysis .verdict .retry-msg.ok { color: #35690f; }
+  .analysis .verdict .retry-msg.no { color: #a51c0b; }
+
+  .analysis .strip {
+    display: flex; align-items: center; height: var(--strip-h); position: relative; overflow-x: auto; scrollbar-width: none;
+    width: calc(var(--board) + var(--eval-w) + var(--eval-gap));
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 20px, #000 calc(100% - 20px), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 20px, #000 calc(100% - 20px), transparent);
+  }
+  .strip::-webkit-scrollbar { display: none; }
+  .strip .no { flex: none; color: var(--text-3); padding: 0 2px 0 10px; }
+  .strip .mv { flex: none; display: flex; align-items: center; gap: 4px; height: 36px; padding: 0 8px; border-radius: 5px; font-weight: 700; font-size: 15px; color: var(--text-2); }
+  .strip .mv:last-child { margin-right: 24px; }
+  .strip .mv.cur { background: #ffffff26; color: #fff; }
+
+  /* het paneel valt uiteen in losse vakken onder het bord */
+  .analysis .panel { display: contents; }
+  .analysis .panel-head, .analysis .panel-nav, .analysis .m-dup, .analysis .coach-actions:not(:has(> :not(.m-dup))) { display: none; }
+  .analysis .panel-body, .analysis .panel-dock { width: 100%; flex: none; background: var(--panel); border-radius: var(--radius); border: 0; }
+  .analysis .panel-body { overflow: visible; margin-top: 12px; } /* ruimte tussen de zettenstrook en de knoppen */
+  .analysis .panel-dock { height: auto; }
+  .analysis .panel-dock .movelist { display: none; }
+  .analysis .m-tools { display: flex; width: 100%; gap: 6px; }
+  .analysis .m-tools .btn { flex: 1 1 auto; min-height: 42px; }
+  .analysis .m-bar {
+    display: flex; align-items: stretch; gap: 4px; position: sticky; bottom: 0; z-index: 6; margin-top: auto;
+    width: calc(100% + 2 * var(--pad)); height: var(--bar-h); padding: 8px; background: var(--panel-2); box-shadow: 0 -6px 14px #00000059;
+  }
+  .m-bar button { border-radius: 8px; font-weight: 700; }
+  .m-bar button:disabled { opacity: .35; cursor: default; }
+  .m-bar svg { fill: currentColor; }
+  .m-small { flex: 0 1 60px; min-width: 0; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--text-3); font-size: 10.5px; white-space: nowrap; }
+  .m-small svg { width: 22px; height: 22px; }
+  .m-small.on { color: var(--green-hover); }
+  .m-prev { flex: 0 0 60px; display: grid; place-items: center; margin-left: auto; background: var(--panel-3); }
+  .m-prev svg { width: 26px; height: 26px; }
+  .m-next { flex: 1 1 110px; margin-left: 4px; display: flex; align-items: center; justify-content: center; gap: 6px; background: var(--green); color: #fff; font-size: 17px; box-shadow: inset 0 -4px 0 var(--green-dark); }
+  .m-next span { display: flex; align-items: center; gap: 4px; }
+  .m-next svg { width: 20px; height: 20px; }
+  .m-next.grey { background: var(--panel-3); box-shadow: none; }
+  .m-bar button:not(:disabled):active { filter: brightness(1.25); }
+}
+
+/* kleinere telefoons: de spelersbalken maken plaats voor de uitspraak. Bewust de hoogte van het toestel en niet
+   van het venster: die verandert steeds als de adresbalk in- of uitklapt, en dan zou het bord verspringen. */
+@media (max-width: 600px) and (max-device-height: 880px) {
+  .analysis { --bars-h: 0px; }
+  .analysis .player-bar { display: none; }
+  .analysis .verdict { min-height: 110px; }
+}
+@media (max-width: 600px) and (max-device-height: 700px) {
+  .analysis .verdict { height: 112px; } /* heel klein scherm (iPhone SE): de zettenstrook valt achter de knoppen */
 }
 
 /* ---------- smal scherm: startpagina, inzichten, training ---------- */
