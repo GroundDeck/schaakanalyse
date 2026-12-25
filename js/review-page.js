@@ -322,7 +322,10 @@ class ReviewView {
       this.preview = null;
       this.mode = 'summary';
       this.update();
-      return this.toBoard();
+      this.toBoard();
+      // stond er een lijst met zetten van één soort open, ga dan daarnaar terug (handig om ze één voor één te bekijken)
+      $('.cls-row.open', this.root)?.scrollIntoView({ block: 'center' });
+      return;
     }
     if (this.explore) {
       if (what === 'prev') return this.undoExplore();
@@ -896,7 +899,7 @@ class ReviewView {
     const rows = CLS_ORDER.map(k => {
       const a = sw.counts[k] || 0;
       const b = sb.counts[k] || 0;
-      return `<tr class="cls-row ${a + b === 0 ? 'zero' : ''}" title="${esc(CLS_HELP[k])}"><td class="label" style="color:${CLS[k].color}">${CLS[k].label}</td><td class="cnt" style="color:${a ? CLS[k].color : ''}">${a}</td><td class="ic">${clsIcon(k, 22)}</td><td class="cnt" style="color:${b ? CLS[k].color : ''}">${b}</td></tr>`;
+      return `<tr class="cls-row ${a + b === 0 ? 'zero' : 'can-open'}" ${a + b ? `data-cls="${k}"` : ''} title="${esc(CLS_HELP[k])}"><td class="label" style="color:${CLS[k].color}">${a + b ? `<button type="button" aria-expanded="false">${CLS[k].label}${ICON.back}</button>` : CLS[k].label}</td><td class="cnt" style="color:${a ? CLS[k].color : ''}">${a}</td><td class="ic">${clsIcon(k, 22)}</td><td class="cnt" style="color:${b ? CLS[k].color : ''}">${b}</td></tr>`;
     }).join('');
     const table = h(`<table class="acc-table">
       <tr><td class="label">Spelers</td><td class="pname">${this.playerName('w')}</td><td></td><td class="pname">${this.playerName('b')}</td></tr>
@@ -910,7 +913,13 @@ class ReviewView {
       ${SKILLS.map(k => `<tr class="cls-row"><td class="label">${SKILL_NL[k]}</td><td data-sk="w-${k}"></td><td></td><td data-sk="b-${k}"></td></tr>`).join('')}
     </table>`);
     this.paintSkills(table);
+    $$('[data-cls]', table).forEach(row => row.addEventListener('click', () => this.toggleClass(table, row.dataset.cls)));
     body.append(table);
+    if (this.openCls) { // terug uit een zet: de lijst staat nog open
+      const cls = this.openCls;
+      this.openCls = null;
+      this.toggleClass(table, cls);
+    }
     if (r.opening) body.append(h(`<div class="muted">Opening: <b style="color:#fff">${esc(r.opening.name)}</b> (${esc(r.opening.eco)})</div>`));
     const resume = this.ply > 0;
     const start = h(`<button class="btn btn-green m-dup">${ICON.star} ${resume ? `Verder met review (zet ${this.review.moves[this.ply - 1].moveNo})` : 'Start review'}</button>`);
@@ -923,15 +932,46 @@ class ReviewView {
       body.append(h(`<div class="section-title">Belangrijke momenten <span class="hint">${pc ? 'van jou' : ''} – klik om erheen te gaan</span></div>`));
       const list = h('<div class="moments"></div>');
       for (const m of key.slice(0, 12)) {
-        const b = h(`<button class="moment">${clsIcon(m.cls, 20)}<span class="mv">${esc(this.moveLabel(m))}</span><span class="txt">${this.linkify(m.brief, m.ply)}</span></button>`);
-        b.addEventListener('click', () => { this.mode = 'review'; this.goTo(m.ply); });
-        list.append(b);
+        list.append(this.momentRow(m));
       }
       body.append(list);
     }
     body.append(this.legend());
     body.append(h(`<div class="muted small" style="margin-top:6px">Wijkt het af van chess.com? ${info('chesscom')}</div>`));
     if (!this.practice) body.append(this.gameTools());
+  }
+
+  momentRow(m) {
+    const b = h(`<button class="moment">${clsIcon(m.cls, 20)}<span class="mv">${esc(this.moveLabel(m))}</span><span class="txt">${this.linkify(m.brief, m.ply)}</span></button>`);
+    b.addEventListener('click', () => { this.mode = 'review'; this.goTo(m.ply); });
+    return b;
+  }
+
+  // Alle zetten van één soort uitklappen onder de rij in de tabel (nog een keer klikken = dicht)
+  toggleClass(table, cls) {
+    const close = this.openCls === cls;
+    const old = $('.cls-row.open', table);
+    if (old) {
+      old.classList.remove('open');
+      $('button', old).setAttribute('aria-expanded', 'false');
+      old.nextElementSibling.remove();
+    }
+    this.openCls = close ? null : cls;
+    if (close) return;
+    const row = $(`[data-cls="${cls}"]`, table);
+    row.classList.add('open');
+    $('button', row).setAttribute('aria-expanded', 'true');
+    const out = document.createElement('tr');
+    out.className = 'cls-moves';
+    out.innerHTML = '<td colspan="4"><div class="moments"></div></td>';
+    const list = $('.moments', out);
+    const me = this.a.playerColor;
+    for (const c of me === 'b' ? ['b', 'w'] : ['w', 'b']) {
+      const moves = this.review.moves.filter(m => m.color === c && m.cls === cls);
+      if (!moves.length) continue;
+      list.append(h(`<div class="who"><span class="colordot ${c}"></span>${c === me ? 'Jij' : this.playerName(c)} <span class="muted">${moves.length}×</span></div>`), ...moves.map(m => this.momentRow(m)));
+    }
+    row.after(out);
   }
 
   // Partijrating en vaardigheden. Eerst met vaste gemiddelden, daarna vergeleken met je andere partijen.
