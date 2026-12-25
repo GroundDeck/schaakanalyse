@@ -8,7 +8,7 @@ import { buildGame, material, pvToSan, START_FEN } from '../lib/game.js';
 import { reviewGame, CLS, fenAt, fmtEval, lineEval, positionEval } from '../lib/review.js';
 import { explainCandidate, candidateClass } from '../lib/explain-move.js';
 import { setupFen, setupProblem, castlingPossible } from '../lib/setup.js';
-import { BRUSHES, EVALBAR_HTML, uciMove, arrow, squarePos, clsBadge, paintEvalBar, gameOverText, hexA } from './board-ui.js';
+import { BRUSHES, EVALBAR_HTML, markSquares, uciMove, arrow, squarePos, clsBadge, paintEvalBar, gameOverText, hexA } from './board-ui.js';
 import { borrowEngines, returnEngines, poolSize } from './engine-web.js';
 import * as aa from './auto-analyse.js';
 import { info } from './glossary.js';
@@ -392,17 +392,25 @@ class LiveView {
     const ov = $('#overlay', this.root);
     ov.innerHTML = '';
     const holder = $('#bholder', this.root);
-    if (this.setup) { this.cg.setAutoShapes(this.unsure().map(orig => ({ orig, brush: 'tactic' }))); return; }
+    if (this.setup) { this.cg.set({ highlight: { custom: new Map() } }); this.cg.setAutoShapes(this.unsure().map(orig => ({ orig, brush: 'tactic' }))); return; }
     const m = this.playing ? null : this.judged(this.view);
     holder.style.setProperty('--lm', m ? hexA(CLS[m.cls].color, 0.55) : 'rgba(255, 255, 51, 0.45)');
     const shapes = [];
+    let squares = [];
     if (m) {
       ov.append(clsBadge(m.cls, m.to, this.s.orientation));
       const mv = this.game.moves[this.view - 1];
       try { shapes.push(...tacticArrows(mv.fenBefore, mv.uci).map(a => ({ ...a, brush: 'tactic' }))); } catch (e) { console.warn('tactiekpijlen', e); }
+      // rode pijl = het antwoord dat de zet afstraft: alleen als de beste zet zichtbaar mag zijn
+      const punish = m.show.arrows.some(a => a.brush === 'bad');
+      if (!punish || this.showBest || this.view < this.s.ucis.length) {
+        squares = m.show.squares;
+        shapes.push(...m.show.arrows.filter(a => !shapes.some(x => x.orig === a.orig && (x.dest === a.dest || x.heads?.includes(a.dest)))));
+      }
     }
+    this.cg.set({ highlight: { custom: markSquares(squares) } });
     const best = this.showBest && !this.playing && !this.over(this.view) && this.viewLines()[0];
-    if (best) shapes.push(arrow(best.uci, 'best'));
+    if (best && !shapes.some(x => x.orig + x.dest === best.uci.slice(0, 4))) shapes.push(arrow(best.uci, 'best'));
     this.cg.setAutoShapes(shapes);
   }
   playerBars() {
@@ -516,12 +524,19 @@ class LiveView {
     const m = this.judged(this.view);
     if (m) {
       body.append(this.coach(`<div class="head">${clsIcon(m.cls, 24)}<span title="${escRaw(sanWords(m.san))}">${esc(label)} · ${CLS[m.cls].label}</span>${evHtml}</div>
-        <div>${this.moveText(m)}</div>${over && !m.text.includes('mat') ? `<div class="bestline"><b>${esc(over)}</b></div>` : ''}${words}`));
+        <div>${this.moveText(m)}</div>${this.betterWhy(m) ? `<div class="bestline"><b>${esc(m.bestSan)}:</b> ${esc(this.betterWhy(m))}</div>` : ''}${over && !m.text.includes('mat') ? `<div class="bestline"><b>${esc(over)}</b></div>` : ''}${words}`));
     } else if (this.view <= this.s.skip) {
       body.append(this.coach(`<div class="head"><span>${esc(label)}</span>${evHtml}</div><div>Deze zet telt niet mee in de analyse.</div>${words}`));
     } else {
       body.append(this.coach(`<div class="head"><span class="spin"></span><span>${esc(label)}</span>${evHtml}</div><div>Even rekenen…</div>${words}`));
     }
+  }
+  // Waarom een andere zet beter was, behalve als daarin de zet staat die nu nog verborgen is
+  betterWhy(m) {
+    const why = m.bestWhy;
+    if (!why || this.showBest || this.view < this.s.ucis.length) return why;
+    const reply = pvToSan(this.viewFen(), this.viewLines()[0]?.pv || [], 1)[0]?.replace(/[+#]$/, '');
+    return reply && why.includes(reply) ? '' : why;
   }
   // "Beste zet" uit: het antwoord dat de engine nu verwacht, staat ook niet in de uitleg
   moveText(m) {
@@ -533,7 +548,7 @@ class LiveView {
     const re = new RegExp(`(?:\\d+\\.(?:\\.\\.)?\\s)?(?<![\\w-])${safe}(?![\\w-])(?:\\s(?:\\d+\\.\\s)?${MOVE})*`, 'g');
     // alleen in het deel over het antwoord; dezelfde zet in "Beter voor wit was …" hoort bij een andere stelling
     const hidden = '\u0000';
-    const ANSWER = /Kans voor .*?(?= Beter voor | Met | (?:De|Het) \S+ op \S+ van |$)|het juiste antwoord \(.*?\)/g;
+    const ANSWER = /Kans voor .*?(?= Beter voor | Met | (?:De|Het) \S+ op \S+ van |$)|het juiste antwoord \(.*?\)|Het vervolg .*$/g;
     return m.text.replace(ANSWER, part => part.replace(re, hidden)).split(hidden).map(esc)
       .join('<button type="button" class="spoiler" title="Toon de beste zet">zet verborgen</button>');
   }

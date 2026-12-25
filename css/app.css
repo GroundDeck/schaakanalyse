@@ -176,6 +176,8 @@ cg-board {
   border-radius: 3px;
 }
 cg-board square.last-move { background-color: var(--lm, rgba(255, 255, 51, 0.45)); }
+cg-board square.mark-target { background-color: rgba(235, 97, 80, 0.72); }
+cg-board square.mark-own { background-color: rgba(178, 104, 60, 0.6); }
 cg-board square.move-dest { background: radial-gradient(rgba(0,0,0,.18) 19%, rgba(0,0,0,0) 20%); }
 cg-board square.oc.move-dest { background: radial-gradient(transparent 0%, transparent 79%, rgba(0,0,0,.18) 80%); }
 cg-board square.selected { background-color: rgba(255, 255, 51, 0.5); }
@@ -247,6 +249,8 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(255,
 .ev.black { background: #403d39; color: #fff; }
 .coach .bubble .words { color: #666; font-size: 12.5px; margin-top: 6px; }
 .coach .bubble .bestline { margin-top: 6px; }
+.play-line { border: 0; background: #0000000d; color: #3d7a12; font: inherit; font-weight: 800; font-size: 12.5px; border-radius: 4px; padding: 1px 8px; cursor: pointer; white-space: nowrap; }
+.play-line:hover { background: #d8ecc4; }
 .coach-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .coach-actions .btn { flex: 1; min-width: 110px; }
 .coach-actions .btn:disabled { opacity: .45; cursor: default; filter: none; }
@@ -403,6 +407,40 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
 .stat { background: var(--panel-2); border-radius: 6px; padding: 12px; }
 .stat .v { font-size: 26px; font-weight: 800; }
 .stat .l { color: var(--text-3); font-size: 12.5px; }
+/* geavanceerde statistieken + briljante zetten */
+.adv-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.adv-speeds { display: flex; gap: 6px; flex-wrap: wrap; }
+.btn.btn-on { background: var(--green); color: #fff; }
+.adv-speeds .btn { display: inline-flex; align-items: center; gap: 6px; }
+.skill-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 12px; margin: 12px 0; }
+.skill { background: var(--panel-2); border-radius: 6px; padding: 12px; }
+.skill-top { display: flex; align-items: center; gap: 10px; }
+.skill-top .no-grade { width: 30px; text-align: center; color: var(--text-3); }
+.skill table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 13px; }
+.skill th { color: var(--text-3); font-weight: 600; font-size: 12px; }
+.skill td, .skill th { padding: 4px 0 4px 8px; text-align: right; white-space: nowrap; }
+.skill td:first-child { text-align: left; padding-left: 0; white-space: normal; color: var(--text-2); }
+.skill td.win { color: #96c665; font-weight: 800; }
+.skill td.lose { color: #ff7769; font-weight: 800; }
+.skill a { font-size: 13px; }
+.trend { margin-left: auto; font-size: 12px; font-weight: 700; color: var(--text-3); white-space: nowrap; }
+.trend.up { color: #96c665; }
+.trend.down { color: #ff7769; }
+.gr-line { margin-top: 12px; }
+.gr-line svg { width: 100%; background: var(--panel-2); border-radius: 6px; display: block; margin: 6px 0; }
+.gr-text { display: flex; align-items: baseline; gap: 8px; }
+.gr-text b { font-size: 26px; color: #fff; }
+.acc-table td.adv-title { font-weight: 800; color: #fff; padding: 4px 0 8px; }
+.gem-link { display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; }
+.gem-link:hover { background: var(--panel-2); }
+.gem-link .go { margin-left: auto; }
+.gem-link .go svg { width: 20px; height: 20px; fill: currentColor; }
+.gems { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 14px; margin: 16px 0; }
+.gem { color: inherit; text-decoration: none; background: var(--panel); border-radius: var(--radius); }
+.gem .gem-board { width: 100%; height: auto; aspect-ratio: 1; }
+
+.board-holder.gem-board .overlay .badge { width: 9%; height: 9%; }
+.gem-text { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; }
 .bars { display: flex; flex-direction: column; gap: 6px; }
 .bar { display: grid; grid-template-columns: 240px 1fr 40px; gap: 10px; align-items: center; font-size: 13px; }
 .bar .track { background: var(--panel-2); border-radius: 4px; height: 14px; overflow: hidden; }

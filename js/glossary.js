@@ -25,6 +25,21 @@ export const GLOSSARY = {
       <li>Het zegt niet wie er won: je kunt winnen met 50% en verliezen met 80%.</li></ul>
       Vergelijk het vooral met je <b>eigen</b> eerdere partijen (zie Inzichten): gaat je gemiddelde omhoog, dan word je beter.`,
   },
+  gamerating: {
+    title: 'Partijrating',
+    text: `Een schatting van het niveau waarop je <b>deze ene partij</b> speelde. Speelde je nauwkeuriger dan normaal is voor je rating, dan ligt hij hoger, en andersom.
+      <ul><li>Eén partij zegt niet zoveel: hij schommelt flink. Kijk vooral naar het gemiddelde.</li>
+      <li>Chess.com vertelt niet hoe zij hem uitrekenen. Hier vergelijken we met je andere geanalyseerde partijen, dus het getal lijkt erop maar is niet gelijk.</li></ul>`,
+  },
+  skills: {
+    title: 'Opening, tactiek, strategie en eindspel',
+    text: `Hoe goed je per onderdeel speelde, vergeleken met jezelf en je tegenstanders in je geanalyseerde partijen (die zijn ongeveer even sterk).
+      <ul><li><b>Opening:</b> je nauwkeurigheid in de eerste zetten.</li>
+      <li><b>Tactiek:</b> kansen op mat of materiaal die je vond of miste, en wat je weggaf.</li>
+      <li><b>Strategie:</b> je nauwkeurigheid in rustige zetten, waar niets te slaan valt.</li>
+      <li><b>Eindspel:</b> je nauwkeurigheid als er nog weinig stukken over zijn.</li></ul>
+      De symbolen zijn dezelfde als bij de zetten. Een streepje betekent: te weinig zetten om iets te zeggen.`,
+  },
   notation: {
     title: 'Zetten lezen (notatie)',
     text: `<b>♘Nf3</b> betekent: paard naar f3. De letter is het stuk, in het Engels (zoals op chess.com):
