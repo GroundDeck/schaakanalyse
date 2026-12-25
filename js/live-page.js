@@ -511,12 +511,11 @@ class LiveView {
     const over = gameOverText(new Chess(this.viewFen())) || (this.over(this.view) ? 'Remise door herhaling van zetten.' : '');
     const ev = this.viewEval();
     const evHtml = ev ? `<span class="ev ${evClass(ev)}" title="${escRaw(evalWords(ev))}">${esc(fmtEval(ev))}</span>${info('eval')}` : '<span class="ev white">…</span>';
-    const words = ev ? `<div class="words">${esc(evalWords(ev))}</div>` : '';
     if (this.playing) return this.renderPlaying(body, mv, over);
     if (!mv) {
       const own = this.s.startFen !== START_FEN;
       const turn = this.s.startFen.split(' ')[1] === 'w' ? 'wit' : 'zwart';
-      body.append(this.coach(`<div class="head">${own ? 'Jouw stelling' : 'Beginstelling'}${evHtml}</div><div>Speel de zetten na op het bord, om de beurt voor wit en zwart. ${own ? `De analyse begint vanaf hier, ${turn} is aan zet.` : 'Is de partij al bezig? Zet dan eerst de stukken goed.'}</div>${own ? words : ''}`));
+      body.append(this.coach(`<div class="head">${own ? 'Jouw stelling' : 'Beginstelling'}${evHtml}</div><div>Speel de zetten na op het bord, om de beurt voor wit en zwart. ${own ? `De analyse begint vanaf hier, ${turn} is aan zet.` : 'Is de partij al bezig? Zet dan eerst de stukken goed.'}</div>`));
       if (!this.s.ucis.length && !own) body.append(this.buttons([['Stukken goed zetten', () => this.startSetup()]]));
       return;
     }
@@ -524,11 +523,11 @@ class LiveView {
     const m = this.judged(this.view);
     if (m) {
       body.append(this.coach(`<div class="head">${clsIcon(m.cls, 24)}<span title="${escRaw(sanWords(m.san))}">${esc(label)} · ${CLS[m.cls].label}</span>${evHtml}</div>
-        <div>${this.moveText(m)}</div>${this.betterWhy(m) ? `<div class="bestline"><b>${esc(m.bestSan)}:</b> ${esc(this.betterWhy(m))}</div>` : ''}${over && !m.text.includes('mat') ? `<div class="bestline"><b>${esc(over)}</b></div>` : ''}${words}`));
+        <div>${this.moveText(m)}</div>${this.betterWhy(m) ? `<div class="bestline"><b>${esc(m.bestSan)}:</b> ${esc(this.betterWhy(m))}</div>` : ''}${over && !m.text.includes('mat') ? `<div class="bestline"><b>${esc(over)}</b></div>` : ''}`));
     } else if (this.view <= this.s.skip) {
-      body.append(this.coach(`<div class="head"><span>${esc(label)}</span>${evHtml}</div><div>Deze zet telt niet mee in de analyse.</div>${words}`));
+      body.append(this.coach(`<div class="head"><span>${esc(label)}</span>${evHtml}</div><div>Deze zet telt niet mee in de analyse.</div>`));
     } else {
-      body.append(this.coach(`<div class="head"><span class="spin"></span><span>${esc(label)}</span>${evHtml}</div><div>Even rekenen…</div>${words}`));
+      body.append(this.coach(`<div class="head"><span class="spin"></span><span>${esc(label)}</span>${evHtml}</div><div>Even rekenen…</div>`));
     }
   }
   // Waarom een andere zet beter was, behalve als daarin de zet staat die nu nog verborgen is

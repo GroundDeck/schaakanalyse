@@ -34,12 +34,10 @@ export function evalWords(ev) {
   const cp = ev.cp ?? 0;
   const who = cp > 0 ? 'Wit' : 'Zwart';
   const a = Math.abs(cp);
-  const pawns = (a / 100).toFixed(1).replace('.', ',').replace(',0', '');
-  const p = `${pawns} ${pawns === '1' ? 'pion' : 'pionnen'}`;
   if (a < 50) return 'De stelling is ongeveer gelijk: niemand staat duidelijk voor.';
-  if (a < 150) return `${who} staat iets beter: ongeveer alsof ${who.toLowerCase()} ${p} meer heeft.`;
-  if (a < 300) return `${who} staat duidelijk beter: ongeveer alsof ${who.toLowerCase()} ${p} meer heeft.`;
-  return `${who} staat gewonnen: ongeveer alsof ${who.toLowerCase()} ${p} meer heeft (een paard of loper is 3).`;
+  if (a < 150) return `${who} staat iets beter.`;
+  if (a < 300) return `${who} staat duidelijk beter.`;
+  return `${who} staat gewonnen.`;
 }
 export function evClass(ev) { return winPct(ev) >= 50 ? 'white' : 'black'; }
 export { fmtEval };
