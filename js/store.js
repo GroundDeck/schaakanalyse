@@ -10,7 +10,7 @@ export const IS_SERVER = !IS_EXTENSION && location.protocol.startsWith('http') &
 export const IS_WEB = !IS_EXTENSION && !IS_SERVER && location.protocol.startsWith('http');
 
 // ---------- instellingen ----------
-const DEFAULTS = { user: '', depth: 14, showBest: true, liveBest: false, camOverlay: true, camCorners: null, intercept: true, sound: true, training: null, autoAnalyse: true, autoSince: null, autoMax: 0, notation: 'both', board: 'green', pieces: 'modern' };
+const DEFAULTS = { user: '', depth: 14, showBest: true, liveBest: false, camOverlay: true, camCorners: null, intercept: true, sound: true, training: null, puzzles: null, coachGame: null, coachWarn: true, autoAnalyse: true, autoSince: null, autoMax: 0, notation: 'both', board: 'green', pieces: 'modern' };
 export function setting(key) {
   const v = localStorage.getItem('sa.' + key);
   return v === null ? DEFAULTS[key] : JSON.parse(v);
@@ -126,9 +126,16 @@ export async function fullAnalyses() {
   return out;
 }
 
+// Jouw rating in je laatste geanalyseerde partij (null = onbekend)
+export async function myRating() {
+  const mine = (await allAnalyses().catch(() => [])).filter(a => a.playerColor && parseInt(a[a.playerColor === 'w' ? 'white' : 'black']?.rating, 10));
+  const last = mine.sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
+  return last ? parseInt(last[last.playerColor === 'w' ? 'white' : 'black'].rating, 10) : null;
+}
+
 // Back-up: al je analyses + trainingsvoortgang in één bestand (om te verhuizen naar een andere browser/computer)
 export async function exportBackup() {
-  return { app: 'schaakanalyse', version: 1, exported: new Date().toISOString(), user: setting('user'), training: setting('training'), analyses: await fullAnalyses(), live: savedGames() };
+  return { app: 'schaakanalyse', version: 1, exported: new Date().toISOString(), user: setting('user'), training: setting('training'), puzzles: setting('puzzles'), analyses: await fullAnalyses(), live: savedGames() };
 }
 export async function importBackup(data) {
   if (!data || data.app !== 'schaakanalyse' || !Array.isArray(data.analyses)) throw new Error('Dit is geen back-up van Mijn Schaakanalyse.');
@@ -140,6 +147,7 @@ export async function importBackup(data) {
   }
   mergeSaved(data.live);
   if (data.training && !setting('training')) setSetting('training', data.training);
+  if (data.puzzles && !setting('puzzles')) setSetting('puzzles', data.puzzles);
   if (data.user && !setting('user')) setSetting('user', data.user);
   return n;
 }

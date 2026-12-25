@@ -5,7 +5,7 @@ import { attachArrows } from './arrows.js';
 import { tacticArrows } from '../lib/tactics.js';
 import { gameTakeaways } from '../lib/game-summary.js';
 import { Chess } from '../vendor/chess.js';
-import { parseGame, material, PIECE_NAME, START_FEN, pvToSan, formatLine } from '../lib/game.js';
+import { parseGame, material, PIECE_NAME, pvToSan, formatLine } from '../lib/game.js';
 import { reviewGame, CLS, CLS_ORDER, BAD, SPECIAL, fmtEval, winPct, lineEval, fenAt, TAG_LABEL } from '../lib/review.js';
 import { explainCandidate, candidateClass } from '../lib/explain-move.js';
 import { analyseGameRecord, withPerspective, recordOf, recordWithPerspective, reviewOptions } from '../lib/analyse-game.js';
@@ -20,12 +20,12 @@ import * as store from './store.js';
 import { gameOfReview } from './live-store.js';
 import { createEngine, borrowEngines, returnEngines, poolSize, LiveAnalyser } from './engine-web.js';
 import { playSound, playMove, soundEnabled } from './sound.js';
+import { PRACTICE_EVENT, openPractice, playOverText } from './practice.js';
 import { PREVIEW_BLUE, BRUSHES, markSquares, EVALBAR_HTML, uciMove, arrow, squarePos, clsBadge, paintEvalBar, gameOverText, hexA } from './board-ui.js';
 
 const esc = s => escRaw(figText(s));
 const CELEBRATE_MS = 1900; // duur van de animatie bij Briljant/Geweldig/Lastig (gelijk aan css/app.css)
 const PER_POSITION_MS = 2500; // tijdslimiet per stelling bij een volledige partij-analyse
-const PRACTICE_EVENT = 'Oefenpartij tegen de computer';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // Zetten in uitlegteksten herkennen: "19... Nxe4", "Nxe4", "O-O", "exd5", "e8=Q+" …
@@ -1422,25 +1422,8 @@ class ReviewView {
 
   analysePlay() {
     const p = this.play;
-    const c = new Chess(p.startFen);
-    for (const mv of p.chess.history({ verbose: true })) c.move({ from: mv.from, to: mv.to, promotion: mv.promotion });
-    const me = store.setting('user') || 'Jij'; // pgnToRecord herkent 'Jij' ook als jouw kant
-    const bot = `Computer ${p.level.label}`;
-    const d = new Date();
-    c.setHeader('Event', PRACTICE_EVENT);
-    c.setHeader('Date', `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`);
-    c.setHeader('White', p.userColor === 'w' ? me : bot);
-    c.setHeader('Black', p.userColor === 'b' ? me : bot);
-    let result = '*';
-    if (c.isCheckmate()) result = c.turn() === 'w' ? '0-1' : '1-0';
-    else if (c.isDraw()) result = '1/2-1/2';
-    c.setHeader('Result', result);
-    if (p.startFen !== START_FEN) { c.setHeader('SetUp', '1'); c.setHeader('FEN', p.startFen); }
-    const pgn = c.pgn();
-    const rec = store.pgnToRecord(pgn);
-    sessionStorage.setItem('pgn:' + rec.id, pgn);
     p.token++;
-    location.hash = `#/game/${rec.id}`;
+    openPractice({ startFen: p.startFen, moves: p.chess.history({ verbose: true }), userColor: p.userColor, level: p.level });
   }
 
   renderPlay(body) {
@@ -1493,15 +1476,6 @@ class ReviewView {
     }
     body.append(h(`<p class="muted small">Het niveau is een benadering. Op ~300 tot ~1100 maakt de computer expres fouten, ongeveer zo vaak als spelers van dat niveau (op ~300: ongeveer 1 op de 11 zetten een blunder). Vanaf ~1500 gebruikt hij de ingebouwde sterkteregeling van Stockfish.${p.hints ? ` Hints gebruikt: ${p.hints}.` : ''}</p>`));
   }
-}
-
-function playOverText(chess, userColor) {
-  if (chess.isCheckmate()) return chess.turn() === userColor ? 'Schaakmat: de computer wint.' : 'Schaakmat: jij wint! Goed gedaan.';
-  if (chess.isStalemate()) return 'Pat: remise. De speler aan zet kan geen zet doen, maar staat niet schaak.';
-  if (chess.isInsufficientMaterial()) return 'Remise: te weinig materiaal om mat te geven.';
-  if (chess.isThreefoldRepetition()) return 'Remise door herhaling van zetten.';
-  if (chess.isDraw()) return 'Remise (50 zetten zonder slaan of pionzet).';
-  return null;
 }
 
 export { PIECE_NAME };

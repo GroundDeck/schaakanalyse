@@ -3,9 +3,6 @@ name: Puzzels
 # Met de hand starten (Actions -> Puzzels -> Run workflow); het resultaat komt als commit op die branch.
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/project-thread-dviquq]
-    paths: [scripts/puzzels.mjs]
 permissions:
   contents: write
 jobs:

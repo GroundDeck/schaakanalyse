@@ -1,7 +1,5 @@
 // Trainingspagina: overzicht met "dit kun je het beste oefenen" + oefensessies op het bord.
 // Oefenstof: basiseindspelen (K+D/K+T tegen K) en stellingen uit je eigen geanalyseerde partijen.
-import { Chessground } from '../vendor/chessground.js';
-import { attachArrows } from './arrows.js';
 import { Chess } from '../vendor/chess.js';
 import * as store from './store.js';
 import { $, $$, h, esc as escRaw, figText } from './util.js';
@@ -9,14 +7,15 @@ import { ICON } from './icons.js';
 import { MODULES, moduleById, buildPuzzlesAsync, recommend, startPosition, randomMateIn1, promotedSafely, kingMoves } from '../lib/training.js';
 import { explainCandidate, candidateClass } from '../lib/explain-move.js';
 import { PIECE_NAME } from '../lib/game.js';
-import { createEngine, LiveAnalyser } from './engine-web.js';
-import { playSound, playMove, soundEnabled } from './sound.js';
+import { BoardSession } from './board-session.js';
+import { uciMove, arrow } from './board-ui.js';
+import { playSound, playMove } from './sound.js';
 import * as aa from './auto-analyse.js';
+import { renderPuzzles, cleanupPuzzles } from './puzzle-page.js';
+import { renderCoach, cleanupCoach } from './coach-page.js';
 
 const esc = s => escRaw(figText(s));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const uciMove = u => ({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
-const arrow = (u, brush) => ({ orig: u.slice(0, 2), dest: u.slice(2, 4), brush });
 const COLOR_NL = { w: 'wit', b: 'zwart' };
 const fmtDay = iso => (iso ? new Date(iso).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 
@@ -62,6 +61,8 @@ async function loadData(onStatus) {
 
 export async function renderTraining(root, parts) {
   cleanupTraining();
+  if (parts[1] === 'puzzels') return renderPuzzles(root, parts[2]);
+  if (parts[1] === 'coach') return renderCoach(root);
   if (parts[1]) return renderSession(root, parts[1]);
   return renderOverview(root);
 }
@@ -69,6 +70,8 @@ export async function renderTraining(root, parts) {
 export function cleanupTraining() {
   active?.destroy();
   active = null;
+  cleanupPuzzles();
+  cleanupCoach();
 }
 
 // ---------- overzicht ----------
@@ -92,9 +95,9 @@ async function renderOverview(root) {
   const statLine = m => {
     const mp = prog.modules?.[m.id] || {};
     if (m.kind === 'endgame') {
-      const parts = [`${mp.solves?.length || 0}× ${m.goal === 'promote' ? 'een dame gehaald' : 'mat gegeven'}`];
-      if (mp.stalemates) parts.push(`${mp.stalemates}× pat`);
-      if (mp.best) parts.push(`snelste: ${mp.best} zetten`);
+      const parts = [`${mp.solves?.length || 0}× ${{ promote: 'een dame gehaald', catch: 'de pion gepakt', draw: 'remise gehouden' }[m.goal] || 'mat gegeven'}`];
+      if (mp.stalemates && m.goal !== 'draw') parts.push(`${mp.stalemates}× pat`);
+      if (mp.best && m.goal !== 'draw') parts.push(`snelste: ${mp.best} zetten`);
       return parts.join(' · ');
     }
     if (m.kind === 'drill') return `${mp.solves?.length || 0}× opgelost${mp.tries ? ` · ${mp.tries}× mis` : ''}`;
@@ -129,6 +132,14 @@ async function renderOverview(root) {
         <div class="rec-text"><h2>${esc(topMod.title)}</h2><div class="rec-sub">${esc(topMod.sub)}</div><p>${esc(top.reason)}</p></div>
         <a class="btn btn-green" href="#/training/${topMod.id}">Start</a>
       </div>
+    </div>
+    <div class="mod-grid">
+      <a class="mod-card" href="#/training/puzzels"><div class="mod-top"><div class="mod-icon">♞</div><div><div class="mod-title">Puzzels</div><div class="mod-sub">Op jouw niveau, per thema of op tijd</div></div></div>
+        <div class="mod-desc">Duizenden puzzels uit echte partijen: vorken, penningen, mat en meer. Ze groeien mee met wat je kunt.</div>
+        <div class="mod-stat">${store.setting('puzzles')?.n ? `Puzzelrating ${store.setting('puzzles').rating} · ${store.setting('puzzles').n} gedaan` : 'Nog niet geoefend'}</div></a>
+      <a class="mod-card" href="#/training/coach"><div class="mod-top"><div class="mod-icon">${ICON.coach}</div><div><div class="mod-title">Speel met de coach</div><div class="mod-sub">Een hele partij met uitleg bij elke zet</div></div></div>
+        <div class="mod-desc">Speel tegen de computer op jouw niveau. De coach zegt wat je zet doet, waarschuwt als iets misgaat en laat je de zet terugnemen.</div>
+        <div class="mod-stat">${store.setting('coachGame') ? 'Je hebt nog een partij openstaan' : 'Nieuwe partij'}</div></a>
     </div>
     <h2 class="tr-group">Basistraining <span class="muted small">altijd beschikbaar, met zo min mogelijk stukken</span></h2>
     <div class="mod-grid">${MODULES.filter(m => m.group === 'basis').map(card).join('')}</div>
@@ -197,83 +208,12 @@ async function renderSession(root, id) {
   active = new Session(root, mod, data.puzzles[mod.id] || []);
 }
 
-class Session {
+class Session extends BoardSession {
   constructor(root, mod, list) {
-    this.root = root;
+    super(root, { title: mod.title, icon: /^[+♔♕♖♗♘♙♟♜]+$/.test(mod.icon) ? `<span class="head-fig">${mod.icon}</span>` : ICON.target });
     this.mod = mod;
     this.list = list;
-    this.live = new LiveAnalyser();
-    this.defEngine = null;
-    this.token = 0;
-    this.layout();
-    this.onKey = e => {
-      if (e.target.closest('input, textarea, select')) return;
-      if (e.key === 'f' || e.key === 'F') this.flip();
-    };
-    window.addEventListener('keydown', this.onKey);
-    if (store.IS_SERVER) window.__training = this; // alleen lokaal: handig bij testen
     this.next();
-  }
-
-  destroy() {
-    this.token++;
-    window.removeEventListener('keydown', this.onKey);
-    this.live.cancel();
-    this.live.enginePromise?.then(e => e.terminate());
-    this.defEngine?.then(e => e.terminate());
-    this.cg?.destroy();
-  }
-
-  layout() {
-    const m = this.mod;
-    this.root.innerHTML = `
-      <div class="review training-session">
-        <div class="board-col">
-          <div class="player-bar" id="pb-top"></div>
-          <div class="board-wrap"><div class="board-holder" id="bholder"><div class="cg-wrap" id="board"></div></div></div>
-          <div class="player-bar" id="pb-bottom"></div>
-        </div>
-        <aside class="panel">
-          <div class="panel-head"><a class="head-btn left" href="#/training" title="Terug naar training">${ICON.back}</a>${/^[♔♕♖♗♘♙]+$/.test(m.icon) ? `<span class="head-fig">${m.icon}</span>` : ICON.target} ${escRaw(m.title)}<button class="head-btn" id="snd" title="Geluid aan/uit">${soundEnabled() ? ICON.sound : ICON.mute}</button></div>
-          <div class="panel-body" id="pbody"></div>
-        </aside>
-      </div>`;
-    $('#snd', this.root).addEventListener('click', e => {
-      const on = !soundEnabled();
-      store.setSetting('sound', on);
-      e.currentTarget.innerHTML = on ? ICON.sound : ICON.mute;
-      if (on) playSound('move');
-    });
-    this.orientation = 'white';
-    this.cg = Chessground($('#board', this.root), {
-      orientation: 'white',
-      coordinates: true,
-      ranksPosition: 'left',
-      animation: { enabled: true, duration: 220 },
-      highlight: { lastMove: true, check: true },
-      movable: { free: false, color: undefined, showDests: true, events: { after: (o, d) => this.onUserMove(o, d) } },
-      draggable: { showGhost: true },
-      premovable: { enabled: false },
-      drawable: {
-        enabled: true, visible: true,
-        brushes: {
-          best: { key: 'bst', color: '#96bc4b', opacity: 0.9, lineWidth: 12 },
-          warn: { key: 'wrn', color: '#fa412d', opacity: 0.85, lineWidth: 10 },
-          hint: { key: 'hnt', color: '#f7c045', opacity: 0.9, lineWidth: 10 },
-        },
-      },
-    });
-    attachArrows(this.cg);
-  }
-
-  flip() {
-    this.orientation = this.orientation === 'white' ? 'black' : 'white';
-    this.cg.set({ orientation: this.orientation });
-    this.bars();
-  }
-  setOrientation(c) {
-    this.orientation = c === 'w' ? 'white' : 'black';
-    this.cg.set({ orientation: this.orientation });
   }
 
   // Volgende oefening kiezen
@@ -313,45 +253,19 @@ class Session {
     body.append(this.coach(`<div class="head">Nog geen oefeningen</div><div>Voor dit onderdeel zoekt de app stellingen in je eigen geanalyseerde partijen, maar die zijn er nog niet. Analyseer eerst een paar partijen (op de pagina <a href="#/">Partijen</a>), dan verschijnen ze hier vanzelf.</div>`));
   }
 
-  coach(inner) {
-    return h(`<div class="coach"><div class="face">${ICON.coach}</div><div class="bubble">${inner}</div></div>`);
-  }
-
-  bars() {
-    const top = $('#pb-top', this.root);
-    const bot = $('#pb-bottom', this.root);
-    const userColor = this.g?.userColor || this.pz?.color || 'w';
-    const other = userColor === 'w' ? 'b' : 'w';
-    const oppName = this.g ? 'Computer' : (this.pz?.p.mine === false ? 'Jij (andere kant)' : (this.pz?.p.opponent || 'Tegenstander'));
-    const bar = (c, name) => `<div class="avatar ${c}">${c === 'w' ? 'W' : 'Z'}</div><span class="name">${escRaw(name)}</span>`;
-    const userBottom = this.orientation === (userColor === 'w' ? 'white' : 'black');
-    const youName = this.pz?.p.mine === false ? `Jij (als ${this.pz.p.opponent || COLOR_NL[userColor]})` : 'Jij';
-    top.innerHTML = userBottom ? bar(other, oppName) : bar(userColor, youName);
-    bot.innerHTML = userBottom ? bar(userColor, youName) : bar(other, oppName);
-  }
-
-  syncBoard({ fen, lastMove, movableColor, shapes = [] }) {
-    const chess = new Chess(fen);
-    const turn = chess.turn() === 'w' ? 'white' : 'black';
-    const dests = new Map();
-    if (movableColor) {
-      for (const mv of chess.moves({ verbose: true })) {
-        if (!dests.has(mv.from)) dests.set(mv.from, []);
-        dests.get(mv.from).push(mv.to);
-      }
-    }
-    this.cg.set({ fen, turnColor: turn, lastMove, check: chess.inCheck() ? turn : false, movable: { color: movableColor, dests } });
-    this.cg.setAutoShapes(shapes);
+  players() {
+    const mine = this.pz?.p.mine !== false;
+    const color = this.g?.userColor || this.pz?.color || 'w';
+    return {
+      color,
+      you: mine ? 'Jij' : `Jij (als ${this.pz.p.opponent || COLOR_NL[color]})`,
+      other: this.g ? 'Computer' : mine ? (this.pz?.p.opponent || 'Tegenstander') : 'Jij (andere kant)',
+    };
   }
 
   onUserMove(orig, dest) {
     if (this.g) return this.gameMove(orig, dest);
     if (this.pz) return this.puzzleMove(orig, dest);
-  }
-
-  async def() {
-    this.defEngine ||= createEngine({ Hash: 32 });
-    return this.defEngine;
   }
 
   // ================= eindspel / gewonnen stelling afmaken: spelen tegen de computer =================
@@ -400,27 +314,37 @@ class Session {
     // Pion naar de overkant: gelukt zodra de nieuwe dame veilig staat
     if (this.mod.goal === 'promote' && mv.promotion) {
       if (promotedSafely(g.chess.fen(), mv.to) && !g.chess.isStalemate()) {
-        const moves = this.userMoveCount();
-        g.over = { ok: true, text: `Je pion is een dame geworden, in ${moves} ${moves === 1 ? 'zet' : 'zetten'}! Goed gedaan. Met koning en dame geef je nu makkelijk mat (oefen dat bij "Mat met dame").` };
-        recordSolve(this.mod.id);
-        const p = progress();
-        const mp = modProgress(p, this.mod.id);
-        if (!mp.best || moves < mp.best) { mp.best = moves; saveProgress(p); }
-        setTimeout(() => playSound('good'), 450);
-        this.updateGame();
-        return;
+        return this.endgameDone(n => `Je pion is een dame geworden, in ${n}! Goed gedaan. Met je dame geef je nu makkelijk mat (oefen dat bij "Mat met dame").`);
       }
       g.msg = { ok: false, text: 'Let op: je nieuwe dame staat niet gedekt en kan geslagen worden.' };
     }
+    // Dame tegen pion: klaar zodra de pion geslagen is
+    if (this.mod.goal === 'catch' && mv.captured) return this.endgameDone(n => `Je hebt de pion gepakt, in ${n}! Met alleen een koning kan de ander niets meer. Mat geven oefen je bij "Mat met dame".`);
     if (this.checkGameOver()) return;
     this.updateGame();
     this.defend();
+  }
+
+  // Doel van een eindspeloefening gehaald. text krijgt "3 zetten"
+  endgameDone(text) {
+    const moves = this.userMoveCount();
+    this.g.over = { ok: true, text: text(`${moves} ${moves === 1 ? 'zet' : 'zetten'}`) };
+    recordSolve(this.mod.id);
+    const p = progress();
+    const mp = modProgress(p, this.mod.id);
+    if (!mp.best || moves < mp.best) { mp.best = moves; saveProgress(p); }
+    setTimeout(() => playSound('good'), 450);
+    this.updateGame();
   }
 
   checkGameOver() {
     const g = this.g;
     const c = g.chess;
     const moves = this.userMoveCount();
+    if (this.mod.goal === 'draw' && c.isDraw()) {
+      this.endgameDone(n => (c.isStalemate() ? `Pat, dus remise! Je hield het vol in ${n}.` : `Remise! Je hield het vol in ${n}.`));
+      return true;
+    }
     if (c.isCheckmate()) {
       if (c.turn() !== g.userColor) {
         const perfect = g.mateStart ? ` Perfect spel was mat in ${g.mateStart}.` : '';
@@ -442,7 +366,7 @@ class Session {
       recordStat(this.mod.id, 'stalemates');
       playSound('wrong');
     } else if (c.isInsufficientMaterial()) {
-      g.over = { ok: false, text: this.mod.goal === 'promote'
+      g.over = { ok: false, text: ['promote', 'catch'].includes(this.mod.goal)
         ? 'Je pion (of nieuwe dame) is geslagen, dus het is remise. Tip: houd je koning dicht bij de pion, vóór de pion. Neem een paar zetten terug.'
         : 'Remise: er is niet genoeg materiaal meer om mat te geven. Was je stuk niet gedekt? Neem een paar zetten terug.' };
       playSound('wrong');
@@ -464,6 +388,7 @@ class Session {
     this.updateGame();
     const t0 = performance.now();
     let uci = null;
+    let promoted = null;
     try {
       const eng = await this.def();
       // de computer verdedigt zo goed mogelijk (op lage diepte, want het moet snel)
@@ -481,13 +406,28 @@ class Session {
     if (my !== this.token || this.g !== g) return;
     g.thinking = false;
     if (uci) {
-      try { playMove(g.chess.move(uciMove(uci)).san); } catch { /* zou niet mogen */ }
+      try { const mv = g.chess.move(uciMove(uci)); playMove(mv.san); if (mv.promotion) promoted = mv.to; } catch { /* zou niet mogen */ }
     }
-    if (this.mod.kind === 'convert' && g.adv !== null && g.adv < 150) {
+    if (this.goalMissed(promoted)) { playSound('wrong'); return this.updateGame(); }
+    if ((this.mod.kind === 'convert' || this.mod.id === 'up') && g.adv !== null && g.adv < 150) {
       g.msg = { ok: false, text: 'Let op: je grote voordeel is weg. Kijk of je net iets liet hangen. Je kunt een zet terugnemen.' };
     }
-    if (this.checkGameOver()) return;
+    if (g.over || this.checkGameOver()) return;
     this.updateGame();
+  }
+
+  // Is het doel na de zet van de computer niet meer te halen, of juist lang genoeg volgehouden?
+  goalMissed(promoted) {
+    const g = this.g;
+    const { goal, hold } = this.mod;
+    if (g.chess.isGameOver()) return false;
+    const safe = promoted && promotedSafely(g.chess.fen(), promoted);
+    if (goal === 'catch' && safe) g.over = { ok: false, text: 'De pion is een dame geworden en je kunt haar niet slaan. Neem een zet terug: geef schaak, of ga op het veld voor de pion staan.' };
+    if (goal === 'draw') {
+      if (safe || g.adv < -300) g.over = { ok: false, text: `${safe ? 'De pion is een dame geworden' : 'Nu is de pion niet meer te stoppen'}. Neem een zet terug en kijk nog eens naar de tips.` };
+      else if (this.userMoveCount() >= hold && g.adv > -200) { this.endgameDone(n => `Remise gehouden! Na ${n} komt de computer er nog steeds niet door.`); return false; }
+    }
+    return !!g.over && !g.over.ok;
   }
 
   undoGame() {
@@ -534,7 +474,7 @@ class Session {
     // pat-waarschuwing: de andere koning heeft bijna geen velden meer
     const other = g.userColor === 'w' ? 'b' : 'w';
     let kSquares = null;
-    if (myTurn && this.mod.kind === 'endgame') {
+    if (myTurn && this.mod.kind === 'endgame' && this.mod.goal !== 'draw') {
       kSquares = kingMoves(c.fen(), other);
       if (kSquares.length <= 2) for (const sq of kSquares) shapes.push({ orig: sq, brush: 'warn' });
     }
@@ -555,6 +495,10 @@ class Session {
     let goal = '';
     if (m.goal === 'promote' && !g.over) {
       goal = `<div class="words">Doel: zet je pion op de laatste rij (rij ${g.userColor === 'w' ? 8 : 1}), zonder dat hij geslagen wordt.</div>`;
+    } else if (m.goal === 'draw' && !g.over) {
+      goal = `<div class="words">Doel: remise. Houd het ${m.hold} zetten vol${hist.length ? ` (nog ${Math.max(1, m.hold - this.userMoveCount())})` : ''}.</div>`;
+    } else if (m.goal === 'catch' && !g.over) {
+      goal = '<div class="words">Doel: sla de pion zonder je dame te verliezen.</div>';
     } else if (g.mateStart && !g.over) {
       goal = `<div class="words">Doel: mat in ${zetten(g.mateStart)} (perfect spel). Jij bent op zet ${this.userMoveCount() + (myTurn ? 1 : 0)}.`;
       if (hist.length && g.mateLeft) goal += ` Vanaf hier kan het nog in ${zetten(g.mateLeft)}.`;

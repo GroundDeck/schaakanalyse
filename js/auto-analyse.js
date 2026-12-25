@@ -5,8 +5,8 @@
 import * as store from './store.js';
 import { borrowEngines, returnEngines, poolSize } from './engine-web.js';
 import { analyseGameRecord } from '../lib/analyse-game.js';
+import { PRACTICE_EVENT } from './practice.js';
 
-const PRACTICE_EVENT = 'Oefenpartij tegen de computer';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const queue = [];
