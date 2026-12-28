@@ -1,4 +1,5 @@
 // Instellingen: account, analyse, uiterlijk, back-up en de weg naar de uitleg. Alles wordt meteen bewaard.
+import { SOUND_SETS, demoSound } from './sound.js';
 import * as store from './store.js';
 import { $, h, esc, pieceIcons } from './util.js';
 import { ICON } from './icons.js';
@@ -24,6 +25,7 @@ export function renderSettings(app) {
       <div class="set-row"><span><label for="notation">Zetten in tekst</label> ${info('notation')}</span><select id="notation">${options([['fig', 'Icoon'], ['both', 'Icoon en letter'], ['letters', 'Letter (Nf3)']], set('notation'))}</select></div>
       <div class="set-row"><span>Voorbeeld</span><b id="not-ex"></b></div>
       <div class="set-row"><label for="sound">Geluid</label><input type="checkbox" class="switch" id="sound" ${set('sound') ? 'checked' : ''}></div>
+      <div class="set-row"><label for="sound-set">Klank van de stukken</label><span class="set-sound"><button type="button" class="btn icon-btn" id="sound-demo" aria-label="Laat horen" title="Laat horen">${ICON.play}</button><select id="sound-set">${options(SOUND_SETS.map(s => [s.id, s.label]), set('soundSet'))}</select></span></div>
     </div><div class="mini" aria-hidden="true">${miniBoardHtml(EXAMPLE, { lastMove: ['f1', 'c4'] })}</div></div></div>
     <div class="card"><h2>Analyse</h2>
       <div class="set-row"><span><label for="depth">Analysediepte</label> ${info('depth')}</span><select id="depth">${options([[12, '12 (snel)'], [14, '14 (aanbevolen)'], [16, '16'], [18, '18 (traag)']], set('depth'))}</select></div>
@@ -43,6 +45,8 @@ export function renderSettings(app) {
   on('#piece-set', el => { store.setSetting('pieces', el.value); applyTheme(); });
   on('#notation', el => { store.setSetting('notation', el.value); example(); });
   on('#sound', el => store.setSetting('sound', el.checked));
+  on('#sound-set', el => { store.setSetting('soundSet', el.value); demoSound(); });
+  $('#sound-demo', app).addEventListener('click', () => demoSound());
   on('#depth', el => store.setSetting('depth', parseInt(el.value, 10)));
   on('#intercept', el => store.setSetting('intercept', el.checked));
   const syncMax = () => { $('#auto-max', app).disabled = !$('#auto', app).checked; };

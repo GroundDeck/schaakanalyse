@@ -972,11 +972,15 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
 .live.playing .nav-best { display: none; }
 
 /* ---------- live bord: camera ---------- */
-.cam { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-.folded .cam { height: 0; padding: 0; overflow: hidden; } /* niet display: none, dan zet iOS de video stil */
-.cam-view { position: relative; align-self: center; width: min(100%, var(--cam-h, 60vh) * var(--ratio, 1.333)); aspect-ratio: 4 / 3; background: #000; border-radius: 8px; overflow: hidden; }
+/* links het beeld, rechts wat de camera ziet en wat je kunt doen: zo passen camera en bord samen in beeld */
+#cam:not(:empty) { flex: none; container-type: inline-size; }
+.cam { display: flex; gap: 14px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.cam.big { flex-direction: column; }
+.cam-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.cam-view { position: relative; flex: none; align-self: flex-start; width: min(56cqw, var(--cam-h, 25svh) * var(--ratio, 1.333)); aspect-ratio: 4 / 3; background: #000; border-radius: 8px; overflow: hidden; }
 /* naast het bord (breed scherm) moet er ruimte blijven voor de zetten */
-@media (min-width: 901px) { .cam { --cam-h: 36vh; } }
+.cam.big .cam-view { width: min(100%, 58svh * var(--ratio, 1.333)); align-self: center; }
+@media (min-width: 901px) { .cam { --cam-h: 32vh; } }
 .cam-view video, .cam-view canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; }
 .cam-view canvas { pointer-events: none; }
 .cam-handles { position: absolute; inset: 0; }
@@ -985,11 +989,17 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
 .cam-handle::before { left: 50%; top: 18px; bottom: 18px; width: 1px; }
 .cam-handle::after { top: 50%; left: 18px; right: 18px; height: 1px; }
 .cam-handle span { position: absolute; left: 50%; top: -8px; transform: translate(-50%, -50%); background: #ffaa00; color: #222; font-weight: 700; font-size: 12px; padding: 0 6px; border-radius: 8px; }
-.cam-status { min-height: 1.4em; color: var(--text-2); font-size: 13.5px; }
-.cam-status.ok { color: #c9f39b; }
-.cam-status.warn { color: #ffe39a; }
+.cam-status { color: var(--text-2); font-size: 15px; line-height: 1.4; }
+.cam-status.ok { color: #c9f39b; font-size: 17px; }
+.cam-status.warn { background: #f7c045; color: #2b2106; padding: 10px 12px; border-radius: 10px; }
+.cam-ic { position: absolute; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: rgba(20, 19, 17, .72); color: #fff; }
+.cam-ic svg { width: 19px; height: 19px; }
+.cam-off { top: 6px; right: 6px; }
+.cam-size { bottom: 6px; right: 6px; }
+.cam-eye { bottom: 6px; left: 6px; }
+.cam-eye[aria-pressed="false"] { opacity: .55; }
 .cam-bar { display: flex; flex-wrap: wrap; gap: 6px; }
-.cam-bar .btn { flex: 1 1 auto; }
+.cam-bar .btn { flex: 1 1 auto; min-height: 44px; padding: 4px 8px; white-space: normal; line-height: 1.2; }
 
 /* ---------- live bord: formulieren, klok, bewaarde partijen ---------- */
 .live-form { display: flex; flex-direction: column; gap: 10px; }
@@ -1069,3 +1079,65 @@ html { scrollbar-gutter: stable; }
 .gt-text { display: flex; align-items: center; justify-content: center; gap: 7px; margin-top: 7px; font-size: 17px; line-height: 1.2; white-space: nowrap; }
 .acc-table .pname small { display: block; color: var(--text-3); font-size: 11.5px; font-weight: 400; }
 #refresh.busy svg { animation: spin 1s linear infinite; }
+.set-sound { display: flex; align-items: center; gap: 8px; flex: none; }
+.set-sound select { width: 150px; }
+
+/* ---------- live bord: vaste indeling ---------- */
+.live .panel-nav [data-nav="menu"] { flex: 1.3; font-size: 13px; gap: 5px; }
+.live .panel-nav [data-nav="menu"] svg { stroke-width: 3.5; }
+.live .setup-nav .btn { min-height: 52px; font-size: 16px; }
+.live .setup-nav .btn:last-child { flex: 2; }
+.quick { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.quick button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 70px; padding: 8px 4px; border-radius: 12px; background: var(--panel-2); font-size: 13.5px; font-weight: 600; line-height: 1.15; }
+.quick button:hover { background: var(--panel-3); }
+.quick button:disabled { opacity: .5; }
+.quick button.main { background: var(--green); color: var(--ink); }
+.quick svg { width: 22px; height: 22px; }
+.castle-rights summary { cursor: pointer; padding: 8px 0; color: var(--text-2); }
+cg-board square.cam-doubt { background-color: rgba(247, 192, 69, .55); box-shadow: inset 0 0 0 4px #f7a900; }
+@media (max-width: 900px), (orientation: portrait) and (max-width: 1100px) {
+  /* camera boven het bord, de rest eronder; het bord wordt net klein genoeg om samen in beeld te passen */
+  .live .panel { display: contents; }
+  .live .panel-head { display: none; }
+  .live #cam { order: -1; width: 100%; max-width: 720px; }
+  .live .cam { padding: 0; border: 0; }
+  /* vaste hoogte: een andere melding mag het bord niet laten verspringen */
+  .live .cam:not(.big) { height: max(25svh, 190px); }
+  .live .cam:not(.big) .cam-side { overflow-y: auto; }
+  .live .panel-body { flex: none; width: 100%; max-width: 720px; overflow: visible; background: var(--panel); border-radius: var(--radius); }
+  .live .panel-nav { width: 100%; max-width: 720px; border-radius: var(--radius) var(--radius) 0 0; }
+  .live.has-cam .board-col { --board: min(calc(100cqw - var(--eval-w) - var(--eval-gap)), max(250px, calc(75svh - var(--nav-h) - 335px))); }
+}
+/* ---------- vensters en meldingen ---------- */
+.sheet { border: 0; padding: 0; margin: auto; width: min(480px, calc(100vw - 32px)); max-height: min(86dvh, 760px); border-radius: 18px; background: var(--panel); color: var(--text); box-shadow: 0 20px 70px rgba(0, 0, 0, .6); overflow-y: auto; overscroll-behavior: contain; }
+.sheet::backdrop { background: rgba(10, 9, 8, .62); }
+.sheet-in { padding: 14px 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.sheet-head h2 { margin: 0; font-size: 20px; }
+.sheet-head button { width: 44px; height: 44px; margin-right: -8px; }
+.sheet p { margin: 0 0 16px; line-height: 1.5; }
+.sheet .coach-actions .btn { min-height: 48px; font-size: 15px; }
+.menu { display: flex; flex-direction: column; gap: 4px; }
+.menu h3 { margin: 10px 0 2px; font-size: 13.5px; font-weight: 600; color: var(--text-3); }
+.menu h3:first-child { margin-top: 0; }
+.menu p { margin: 12px 0 0; }
+.menu-item { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 56px; padding: 8px 12px; border-radius: 12px; background: var(--panel-2); text-align: left; }
+.menu-item:hover { background: var(--panel-3); }
+.menu-item svg { flex: none; width: 23px; height: 23px; color: var(--green); }
+.menu-item b { display: block; font-weight: 600; font-size: 15.5px; }
+.menu-item small { color: var(--text-3); font-size: 13.5px; line-height: 1.35; }
+@media (max-width: 600px) {
+  .sheet { margin: auto 0 0; width: 100vw; max-width: 100vw; border-radius: 20px 20px 0 0; animation: sheet-in .2s ease-out; }
+  .sheet-in { padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
+}
+@keyframes sheet-in { from { transform: translateY(40px); opacity: 0; } }
+.toast { position: fixed; z-index: 60; left: calc(50% + var(--rail) / 2); bottom: calc(var(--nav-h) + 82px); transform: translateX(-50%); display: flex; align-items: center; gap: 14px; width: max-content; max-width: calc(100vw - var(--rail) - 24px); padding: 12px 16px; border-radius: 12px; background: #f4f2ed; color: #1f1d1a; box-shadow: 0 8px 30px rgba(0, 0, 0, .5); font-size: 15px; }
+.toast button { flex: none; padding: 8px 12px; border-radius: 8px; background: #2f6f12; color: #fff; font-weight: 700; }
+@media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
+@media (max-width: 600px) {
+  .live .cam-side { gap: 8px; }
+  .live .cam-status { font-size: 14.5px; line-height: 1.35; }
+  .live .cam-status.warn { padding: 8px 10px; }
+  .live .cam:not(.big) { height: 176px; }
+  .live.has-cam .board-col { --board: min(calc(100cqw - var(--eval-w) - var(--eval-gap)), max(250px, calc(100svh - var(--nav-h) - 395px))); }
+}

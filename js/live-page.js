@@ -19,6 +19,7 @@ import * as store from './store.js';
 import { freshGame, loadGame, saveGame, savedGames, removeGame, openSaved } from './live-store.js';
 import { newClock, startClock, pauseClock, switchClock, checkFlag, timeLeft, clockText, winnerOnTime } from './live-clock.js';
 import { playMove, playSound } from './sound.js';
+import { openSheet, menuItem, toast } from './sheet.js';
 
 const LINES = 3; // zoveel goede zetten per stelling
 const MOVETIME_MS = 2500; // tijdslimiet per stelling, zodat je ook op een telefoon snel antwoord hebt
@@ -63,9 +64,8 @@ class LiveView {
     this.view = this.s.ucis.length; // de stelling op het bord: na zoveel zetten
     this.showBest = store.setting('liveBest');
     this.setup = null; // stukken aan het goed zetten
-    this.pending = null; // een andere zet op een eerder moment: eerst vragen
-    this.ask = null; // { text, yes, no, fn }: eerst bevestigen
-    this.form = null; // open formulier in het paneel: 'names' | 'clock' | 'games'
+    this.sheet = null; // open venster (menu, vraag of formulier): valt over de pagina heen, dus er verspringt niets
+    this.doubt = []; // velden waar de camera iets anders ziet dan hier staat
     this.partial = null; // tussenstand van de engine voor de stelling op het bord
     this.jobs = new Map(); // engine -> { fen, aborted }
     this.engines = [];
@@ -89,6 +89,7 @@ class LiveView {
     window.removeEventListener('keydown', this.onKey);
     clearTimeout(this.partialT);
     this.closePromotion();
+    this.sheet?.close();
     this.cam?.destroy();
     this.enginesP.then(() => returnEngines({ stop: true }), () => {});
     aa.resume();
@@ -110,12 +111,13 @@ class LiveView {
           <div id="cam"></div>
           <div class="panel-body" id="pbody"></div>
           <div class="panel-nav">
-            <button class="btn" data-nav="prev" title="Vorige zet (←)">${ICON.prev}</button>
-            <button class="btn" data-nav="next" title="Volgende zet (→)">${ICON.next}</button>
-            <button class="btn" data-nav="last" title="Laatste zet (End)">${ICON.last}</button>
+            <button class="btn" data-nav="prev" title="Vorige zet (←)" aria-label="Vorige zet">${ICON.prev}</button>
+            <button class="btn" data-nav="next" title="Volgende zet (→)" aria-label="Volgende zet">${ICON.next}</button>
             <button class="btn nav-best" data-nav="best" role="switch" title="Beste volgende zet tonen of verbergen (B)">${ICON.bulb}<span>Beste zet</span></button>
-            <button class="btn" data-nav="flip" title="Bord draaien (F)">${ICON.flip}</button>
+            <button class="btn" data-nav="flip" title="Bord draaien (F)" aria-label="Bord draaien">${ICON.flip}</button>
+            <button class="btn" data-nav="menu" title="Meer: nieuwe partij, spelermodus, namen, bewaarde partijen" aria-label="Meer">${ICON.more}<span>Meer</span></button>
           </div>
+          <div class="panel-nav setup-nav hidden"></div>
         </aside>
       </div>`;
     $$('[data-nav]', this.root).forEach(b => b.addEventListener('click', () => this.nav(b.dataset.nav)));
@@ -167,7 +169,6 @@ class LiveView {
   setMode(mode) {
     this.s.mode = mode;
     if (mode === 'watch' && this.s.clock) pauseClock(this.s.clock);
-    this.ask = null;
     this.save();
     this.update();
     this.pump();
@@ -189,7 +190,7 @@ class LiveView {
   addMove(uci) {
     const n = this.s.ucis.length;
     if (this.view < n && this.s.ucis[this.view] === uci) return this.goTo(this.view + 1);
-    if (this.view < n) { this.pending = uci; return this.update(); }
+    if (this.view < n) return this.askReplace(uci);
     this.s.ucis.push(uci);
     this.view = n + 1;
     this.changed();
@@ -198,8 +199,14 @@ class LiveView {
   replaceFrom(uci) {
     this.s.ucis = this.s.ucis.slice(0, this.view);
     this.s.skip = Math.min(this.s.skip, this.view);
-    this.pending = null;
     this.addMove(uci);
+  }
+  // Een andere zet op een eerder moment: eerst vragen
+  askReplace(uci) {
+    const san = pvToSan(this.viewFen(), [uci], 1)[0];
+    const later = this.s.ucis.length - this.view;
+    this.syncBoard();
+    this.confirm({ title: `${esc(san)} spelen?`, text: `Je kijkt naar een eerder moment. Met deze zet ${later === 1 ? 'vervalt de zet' : `vervallen de ${later} zetten`} die je daarna had ingevoerd.`, yes: 'Ja, vervangen', fn: () => this.replaceFrom(uci) });
   }
   undo() {
     if (!this.s.ucis.length) return;
@@ -210,8 +217,7 @@ class LiveView {
     playSound('move');
   }
   changed() {
-    this.pending = null;
-    this.ask = null;
+    this.doubt = [];
     const before = this.game.moves.length;
     this.rebuild();
     const c = new Chess(fenAt(this.game, this.s.ucis.length));
@@ -231,14 +237,22 @@ class LiveView {
     this.view = 0;
     this.changed();
   }
+  // Nieuwe partij zonder eerst te vragen: de oude is bewaard, en met één tik weer terug
+  newGame(text = 'Het bord staat weer in de beginstelling.') {
+    const old = this.s.ucis.length ? this.s.id : null;
+    if (this.setup) this.endSetup();
+    this.startFrom(START_FEN);
+    toast(this.root, old ? `${text} De vorige partij is bewaard.` : text, old && ['Terugzetten', () => this.switchTo(old)]);
+  }
 
   // ---------- bediening ----------
   key(e) {
-    if (e.target.closest?.('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (this.sheet || e.target.closest?.('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
     const what = { ArrowLeft: 'prev', ArrowRight: 'next', Home: 'first', End: 'last', f: 'flip', F: 'flip', b: 'best', B: 'best' }[e.key];
     if (what) { e.preventDefault(); this.nav(what); }
   }
   nav(what) {
+    if (what === 'menu') return this.openMenu();
     if (what === 'flip') {
       this.s.orientation = this.s.orientation === 'white' ? 'black' : 'white';
       this.closePromotion();
@@ -258,8 +272,6 @@ class LiveView {
   goTo(p) {
     const old = this.view;
     this.view = Math.max(0, Math.min(this.s.ucis.length, p));
-    this.pending = null;
-    this.ask = null;
     this.closePromotion();
     this.update();
     this.pump();
@@ -360,12 +372,13 @@ class LiveView {
     this.playerBars();
     paintEvalBar($('#evalbar', this.root), this.setup || this.playing ? null : this.viewEval(), this.s.orientation);
     $('.review', this.root).classList.toggle('playing', this.playing);
+    $('.review', this.root).classList.toggle('has-cam', !!this.cam);
     const best = $('.nav-best', this.root);
     best.classList.toggle('active', this.showBest);
     best.setAttribute('aria-checked', this.showBest);
     $$('.panel-nav [data-nav]', this.root).forEach(b => {
-      b.disabled = b.dataset.nav !== 'flip' && (!!this.setup
-        || (b.dataset.nav === 'prev' && !this.view) || (['next', 'last'].includes(b.dataset.nav) && this.view === this.s.ucis.length));
+      b.disabled = !['flip', 'menu'].includes(b.dataset.nav) && (!!this.setup
+        || (b.dataset.nav === 'prev' && !this.view) || (b.dataset.nav === 'next' && this.view === this.s.ucis.length));
     });
     this.renderPanel();
   }
@@ -407,7 +420,9 @@ class LiveView {
         shapes.push(...m.show.arrows.filter(a => !shapes.some(x => x.orig === a.orig && (x.dest === a.dest || x.heads?.includes(a.dest)))));
       }
     }
-    this.cg.set({ highlight: { custom: markSquares(squares) } });
+    const custom = markSquares(squares);
+    if (this.view === this.s.ucis.length) for (const sq of this.doubt) custom.set(sq, 'cam-doubt');
+    this.cg.set({ highlight: { custom } });
     const best = this.showBest && !this.playing && !this.over(this.view) && this.viewLines()[0];
     if (best && !shapes.some(x => x.orig + x.dest === best.uci.slice(0, 4))) shapes.push(arrow(best.uci, 'best'));
     this.cg.setAutoShapes(shapes);
@@ -476,32 +491,18 @@ class LiveView {
 
   renderPanel() {
     const body = $('#pbody', this.root);
-    this.foldCamera();
-    // Een open formulier niet opnieuw tekenen: dan ben je kwijt wat je aan het typen bent
-    if (this.form && !this.setup && $(`[data-form="${this.form}"]`, body)) return;
+    $('.setup-nav', this.root).classList.toggle('hidden', !this.setup);
+    $('.panel-nav:not(.setup-nav)', this.root).classList.toggle('hidden', !!this.setup);
     const scroll = body.scrollTop;
     const listScroll = $('.movelist', body)?.scrollTop;
     body.innerHTML = '';
     if (this.setup) return this.renderSetup(body);
-    if (this.form) return this.renderForm(body);
     if (this.engineError) body.append(h(`<div class="err">De engine start niet: ${escRaw(this.engineError)}. Herlaad de pagina.</div>`));
-    if (this.pending) this.renderPending(body);
-    else this.renderMove(body);
+    this.renderMove(body);
+    this.renderQuick(body);
     if (this.showBest && !this.playing && !this.over(this.view)) this.renderBest(body);
     if (this.s.ucis.length) this.renderMoves(body, listScroll);
-    this.renderTools(body);
     body.scrollTop = scroll;
-  }
-
-  renderPending(body) {
-    const san = pvToSan(this.viewFen(), [this.pending], 1)[0];
-    const later = this.s.ucis.length - this.view;
-    const uci = this.pending;
-    body.append(this.coach(`<div class="head">${esc(san)} spelen?</div><div>Je kijkt naar een eerder moment. Met deze zet ${later === 1 ? 'vervalt de zet' : `vervallen de ${later} zetten`} die je daarna had ingevoerd.</div>`));
-    body.append(this.buttons([
-      ['Annuleren', () => { this.pending = null; this.update(); }],
-      ['Vervangen', () => this.replaceFrom(uci), 'btn-go btn-green'],
-    ]));
   }
 
   // Coachtekst bij de zet die op het bord staat
@@ -514,8 +515,7 @@ class LiveView {
     if (!mv) {
       const own = this.s.startFen !== START_FEN;
       const turn = this.s.startFen.split(' ')[1] === 'w' ? 'wit' : 'zwart';
-      body.append(this.coach(`<div class="head">${own ? 'Jouw stelling' : 'Beginstelling'}${evHtml}</div><div>Speel de zetten na op het bord, om de beurt voor wit en zwart. ${own ? `De analyse begint vanaf hier, ${turn} is aan zet.` : 'Is de partij al bezig? Zet dan eerst de stukken goed.'}</div>`));
-      if (!this.s.ucis.length && !own) body.append(this.buttons([['Stukken goed zetten', () => this.startSetup()]]));
+      body.append(this.coach(`<div class="head">${own ? 'Jouw stelling' : 'Beginstelling'}${evHtml}</div><div>${this.cam ? 'Doe een zet op het echte bord, dan komt hij hier vanzelf bij. Zelf naspelen op dit bord kan ook.' : 'Speel de zetten na op dit bord, om de beurt voor wit en zwart, of laat de camera meelezen.'}${own ? ` De analyse begint vanaf hier, ${turn} is aan zet.` : ''}</div>`));
       return;
     }
     const label = `${mv.moveNo}${mv.color === 'w' ? '.' : '...'} ${mv.san}`;
@@ -586,71 +586,97 @@ class LiveView {
     if (cur && (cur.offsetTop < el.scrollTop || cur.offsetTop + cur.offsetHeight > el.scrollTop + el.clientHeight)) el.scrollTop = cur.offsetTop - el.clientHeight / 2;
   }
 
-  renderTools(body) {
+  // Alleen wat je tijdens een partij nodig hebt; de rest staat onder "Meer"
+  renderQuick(body) {
     const n = this.s.ucis.length;
-    if (this.ask) {
-      const { text, yes, no = 'Annuleren', fn } = this.ask;
-      body.append(h(`<div class="notice">${escRaw(text)}</div>`));
-      body.append(this.buttons([
-        [no, () => { this.ask = null; this.renderPanel(); }],
-        [yes, () => { this.ask = null; fn(); }, 'btn-go btn-green'],
-      ]));
-      return;
-    }
     const k = this.s.clock;
-    body.append(this.buttons([
-      !this.cam && [`${ICON.camera} Camera leest mee (proef)`, () => this.openCamera()],
-      [this.playing ? `${ICON.eye} Kijkermodus: analyse aan` : `${ICON.bot} Spelermodus: analyse uit`, () => (this.playing ? this.showAnalysis() : this.setMode('play'))],
-      this.playing && k && !k.out && !this.over(n) && [k.since ? 'Klok stilzetten' : 'Klok starten', () => this.toggleClock(), k.since ? '' : 'btn-go btn-green'],
-      this.playing && [k ? 'Klok instellen' : 'Schaakklok', () => this.openForm('clock')],
-    ]));
-    if (n || this.s.startFen !== START_FEN) {
-      body.append(this.buttons([
-        n && this.view === n && [`${ICON.prev} Zet terug`, () => this.undo()],
-        this.view > 0 && this.view !== this.s.skip && ['Tel vanaf hier', () => { this.s.skip = this.view; this.changed(); }],
-        this.s.skip > 0 && ['Alle zetten meetellen', () => { this.s.skip = 0; this.changed(); }],
-        ['Stukken goed zetten', () => this.startSetup()],
-        ['Nieuwe partij', () => {
-          if (n) this.confirm({ text: 'Nieuwe partij beginnen? Deze partij blijft bewaard bij je bewaarde partijen.', yes: 'Ja, nieuwe partij', fn: () => this.startFrom(START_FEN) });
-          else this.startFrom(START_FEN);
-        }],
-        this.scored.moves.length > 1 && !this.playing && [`${ICON.star} Volledige analyse`, () => this.askReview()],
-      ]));
+    if (this.playing && k && !k.out && !this.over(n)) body.append(this.buttons([[k.since ? 'Klok stilzetten' : 'Klok starten', () => this.toggleClock(), k.since ? '' : 'btn-green btn-go']]));
+    if (!this.playing && this.scored.moves.length > 1 && this.finished()) body.append(this.buttons([[`${ICON.star} Volledige analyse`, () => this.openReview(), 'btn-green btn-go']]));
+    const list = [
+      !this.cam && [ICON.camera, 'Camera leest mee', () => this.startCamera(), n ? '' : 'main'],
+      n > 0 && (this.view === n ? [ICON.undo, 'Zet terug', () => this.undo()] : [ICON.last, 'Naar laatste zet', () => this.goTo(n)]),
+      n || this.s.startFen !== START_FEN ? [ICON.newGame, 'Nieuwe partij', () => this.newGame()] : [ICON.board, 'Stukken goed zetten', () => this.startSetup()],
+    ].filter(Boolean);
+    const row = h('<div class="quick"></div>');
+    for (const [icon, label, fn, cls = ''] of list) {
+      const b = h(`<button type="button" class="${cls}">${icon}<span>${label}</span></button>`);
+      b.addEventListener('click', fn);
+      row.append(b);
     }
-    body.append(this.buttons([
-      ['Namen van de spelers', () => this.openForm('names')],
-      savedGames().length > 0 && ['Bewaarde partijen', () => this.openForm('games')],
-    ]));
-    if (!this.playing) body.append(h('<p class="muted small">Bedoeld om mee te kijken bij anderen. Verklap de spelers niets zolang ze bezig zijn.</p>'));
+    body.append(row);
   }
 
-  confirm(ask) { this.ask = ask; this.renderPanel(); $('#pbody .notice', this.root)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+  // ---------- vensters ----------
+  open(title, body) {
+    this.sheet?.close();
+    const sheet = this.sheet = openSheet(this.root, title, body, () => { if (this.sheet === sheet) this.sheet = null; });
+    return sheet;
+  }
+  openMenu() {
+    const n = this.s.ucis.length;
+    const k = this.s.clock;
+    const box = h('<div class="menu"></div>');
+    const group = (title, items) => {
+      const list = items.filter(Boolean);
+      if (!list.length) return;
+      box.append(h(`<h3>${title}</h3>`));
+      for (const [icon, label, sub, fn] of list) box.append(menuItem(icon, label, sub, () => { this.sheet?.close(); fn(); }));
+    };
+    group('Bord', [
+      [ICON.newGame, 'Nieuwe partij', n ? 'Terug naar de beginstelling. Deze partij blijft bewaard.' : 'Terug naar de beginstelling.', () => this.newGame()],
+      [ICON.board, 'Stukken goed zetten', 'Zelf neerzetten of door de camera laten lezen.', () => { if (!this.setup) this.startSetup(); }],
+      !this.setup && this.view > 0 && this.view !== this.s.skip && [ICON.next, 'Tel vanaf hier', 'Eerdere zetten doen niet mee in de analyse.', () => { this.s.skip = this.view; this.changed(); }],
+      !this.setup && this.s.skip > 0 && [ICON.retry, 'Alle zetten meetellen', '', () => { this.s.skip = 0; this.changed(); }],
+    ]);
+    if (!this.setup) {
+      group('Meekijken of spelen', [
+        this.playing ? [ICON.eye, 'Kijkermodus', 'Toon de analyse bij elke zet.', () => this.showAnalysis()]
+          : [ICON.bot, 'Spelermodus', 'Speel je zelf? Dan blijft de analyse verborgen tot na de partij.', () => this.setMode('play')],
+        this.playing && [ICON.clock, 'Schaakklok', k ? `${k.base / 60} minuten per speler` : 'Voor partijen op tijd.', () => this.openForm('clock')],
+      ]);
+      group('Partij', [
+        this.scored.moves.length > 1 && !this.playing && [ICON.star, 'Volledige analyse', 'Met grafiek en nauwkeurigheid, net als je andere partijen.', () => this.askReview()],
+        [ICON.people, 'Namen van de spelers', this.s.names.w || this.s.names.b ? escRaw(`${this.nameOf('w')} en ${this.nameOf('b')}`) : '', () => this.openForm('names')],
+        savedGames().length > 0 && [ICON.list, 'Bewaarde partijen', `${savedGames().length} bewaard`, () => this.openForm('games')],
+      ]);
+    }
+    if (!this.playing) box.append(h('<p class="muted small">Bedoeld om mee te kijken bij anderen. Verklap de spelers niets zolang ze bezig zijn.</p>'));
+    this.open('Live bord', box);
+  }
+
+  confirm({ title = 'Weet je het zeker?', text, yes, no = 'Annuleren', fn }) {
+    const box = h(`<div><p>${escRaw(text)}</p></div>`);
+    box.append(this.buttons([
+      [no, () => this.sheet?.close()],
+      [yes, () => { this.sheet?.close(); fn(); }, 'btn-go btn-green'],
+    ]));
+    this.open(title, box);
+  }
   finished() { return this.over(this.s.ucis.length) || !!this.s.clock?.out; }
   // Spelermodus uit: dan staat de analyse in beeld, dus eerst vragen zolang de partij nog bezig is
   showAnalysis() {
     if (this.finished() || !this.s.ucis.length) return this.setMode('watch');
-    this.confirm({ text: 'De partij is nog niet afgelopen. Wil je de analyse echt al zien? Je kunt daarna gewoon terug naar de spelermodus.', yes: 'Ja, toon de analyse', no: 'Verder spelen', fn: () => this.setMode('watch') });
+    this.confirm({ title: 'Analyse nu al tonen?', text: 'De partij is nog niet afgelopen. Je kunt daarna gewoon terug naar de spelermodus.', yes: 'Toon de analyse', no: 'Verder spelen', fn: () => this.setMode('watch') });
   }
   askReview() {
     if (this.finished()) return this.openReview();
-    this.confirm({ text: 'Er staat nog niemand mat. Wil je de partij nu al helemaal analyseren? Je kunt daarna terug naar het live bord en verdergaan.', yes: 'Ja, analyseer', no: 'Verder met de partij', fn: () => this.openReview() });
+    this.confirm({ title: 'Nu al analyseren?', text: 'Er staat nog niemand mat. Je kunt daarna terug naar het live bord en verdergaan.', yes: 'Analyseer', no: 'Verder met de partij', fn: () => this.openReview() });
   }
 
-  // ---------- formulieren in het paneel ----------
-  openForm(form) { this.form = form; this.renderPanel(); $('#pbody', this.root).scrollTop = 0; }
+  // ---------- formulieren ----------
+  openForm(form) {
+    const box = h('<div class="live-form"></div>');
+    const [title, fill] = { names: ['Wie spelen er?', this.formNames], clock: ['Schaakklok', this.formClock], games: ['Bewaarde partijen', this.formGames] }[form];
+    fill.call(this, box);
+    this.open(title, box);
+  }
   closeForm() {
-    this.form = null;
+    this.sheet?.close();
     this.save();
     this.update();
   }
-  renderForm(body) {
-    const box = h(`<div class="live-form" data-form="${this.form}"></div>`);
-    body.append(box);
-    ({ names: () => this.formNames(box), clock: () => this.formClock(box), games: () => this.formGames(box) })[this.form]();
-  }
   formNames(box) {
     const me = store.setting('user');
-    box.append(h(`<div class="section-title">Wie spelen er?</div>`));
     for (const c of ['w', 'b']) {
       const row = h(`<label><span class="colordot ${c}"></span><span>${NAME[c]}</span><input type="text" maxlength="40" autocomplete="off" enterkeyhint="done" placeholder="Naam" value="${escRaw(this.s.names[c])}" data-c="${c}"></label>`);
       box.append(row);
@@ -666,7 +692,6 @@ class LiveView {
   formClock(box) {
     const k = this.s.clock;
     const pick = (id, label, opts, cur) => `<label><span>${label}</span><select id="${id}">${opts.map(([v, t]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
-    box.append(h('<div class="section-title">Schaakklok</div>'));
     box.append(h(pick('ck-min', 'Tijd per speler', [1, 3, 5, 10, 15, 20, 30, 45, 60, 90].map(m => [m, m === 1 ? '1 minuut' : `${m} minuten`]), k ? k.base / 60 : 10)));
     box.append(h(pick('ck-inc', 'Erbij per zet', [0, 1, 2, 3, 5, 10, 15, 30].map(i => [i, i ? `${i} seconden` : 'niets']), k ? k.inc : 0)));
     box.append(h('<p class="muted small">De klok wisselt vanzelf zodra een zet is ingevoerd of door de camera is gezien. Dat laatste duurt ongeveer een seconde.</p>'));
@@ -677,7 +702,6 @@ class LiveView {
     ]));
   }
   formGames(box) {
-    box.append(h('<div class="section-title">Bewaarde partijen</div>'));
     for (const g of savedGames()) {
       const n = Math.ceil(g.ucis.length / 2);
       const row = h(`<div class="saved ${g.id === this.s.id ? 'cur' : ''}"><button type="button" class="saved-open"><b>${escRaw(g.names?.w || NAME.w)} – ${escRaw(g.names?.b || NAME.b)}</b>
@@ -691,10 +715,10 @@ class LiveView {
       });
       box.append(row);
     }
-    box.append(this.buttons([['Terug', () => this.closeForm()]]));
   }
   switchTo(id) {
-    this.form = null;
+    this.sheet?.close();
+    this.doubt = [];
     if (id !== this.s.id && openSaved(id)) {
       this.s = loadGame();
       this.view = this.s.ucis.length;
@@ -717,9 +741,20 @@ class LiveView {
   }
 
   // ---------- camera ----------
+  // Staat er nog een partij? Dan eerst vragen wat er op het echte bord staat: meestal niet wat hier nog stond.
+  startCamera() {
+    const n = this.s.ucis.length;
+    if (!n && this.s.startFen === START_FEN) return this.openCamera();
+    const box = h('<div class="menu"></div>');
+    const add = (icon, label, sub, fn) => box.append(menuItem(icon, label, sub, () => { this.sheet?.close(); fn(); }));
+    add(ICON.newGame, 'De beginstelling', 'Begin een nieuwe partij.', () => { this.newGame(); this.openCamera(); });
+    add(ICON.camera, 'Een partij die al bezig is', 'De camera leest waar de stukken staan.', () => { this.startSetup(); this.readBoard(); });
+    add(ICON.next, 'Hetzelfde als hier', n ? `Ga verder na zet ${Math.ceil(n / 2)}.` : 'Ga verder vanaf deze stelling.', () => this.openCamera());
+    this.open('Wat staat er op het echte bord?', box);
+  }
   openCamera() {
     const last = () => this.s.ucis.length;
-    const latest = () => { this.pending = null; this.view = last(); };
+    const latest = () => { this.view = last(); };
     this.cam = new LiveCamera($('#cam', this.root), {
       position: () => ({
         fen: fenAt(this.game, last()), prevFen: last() ? fenAt(this.game, last() - 1) : null, lastUci: this.s.ucis.at(-1),
@@ -735,12 +770,19 @@ class LiveView {
       },
       undo: () => { latest(); this.undo(); },
       orientation: () => this.s.orientation,
-      fix: read => { latest(); this.startSetup(); if (read) this.readBoard(); this.root.querySelector('.cg-wrap, cg-board')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); },
+      readBoard: () => { latest(); if (!this.setup) this.startSetup(); this.readBoard(); },
+      restart: () => this.newGame(),
+      atStart: () => !last() && this.s.startFen === START_FEN,
+      doubt: list => {
+        if (list.join() === this.doubt.join()) return;
+        this.doubt = list;
+        if (!this.setup) this.drawMarks();
+      },
       pieces: found => this.boardRead(found),
-      closed: () => { this.cam.destroy(); this.cam = null; if (this.setup) this.setup.reading = false; this.renderPanel(); },
+      closed: () => { this.cam.destroy(); this.cam = null; this.doubt = []; if (this.setup) this.setup.reading = false; this.refresh(); },
     });
-    this.renderPanel();
-    $('#cam', this.root).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    this.refresh();
+    window.scrollTo(0, 0); // camera en bord staan samen bovenaan
   }
 
   // De partij als PGN naar de gewone analysepagina (grafiek, nauwkeurigheid, belangrijke momenten)
@@ -766,9 +808,7 @@ class LiveView {
   startSetup() {
     const [, turn, castling] = this.viewFen().split(' ');
     this.closePromotion();
-    this.pending = null;
-    this.ask = null;
-    this.form = null;
+    this.doubt = [];
     // rechten die nu niet kunnen omdat koning of toren weg is, komen terug als je ze terugzet
     const gone = [...'KQkq'].filter(c => !castlingPossible(this.viewFen().split(' ')[0]).includes(c));
     this.setup = { turn, rights: [...castling.replace('-', ''), ...gone], tool: null };
@@ -800,10 +840,12 @@ class LiveView {
     this.setup.reading = false;
     this.setup.failed = !found;
     if (!found) return this.renderPanel();
+    // Alle stukken op hun beginrijen: dan is het de beginstelling en valt er niets te controleren
+    if (found.length === 32 && found.every(p => (p.color === 'w' ? '12' : '78').includes(p.square[1]))) return this.newGame('Beginstelling gezien, de partij kan beginnen.');
     this.setup.read = new Map(found.map(p => [p.square, { ...p, role: ROLES.find(x => x[0] === p.type)[1] }]));
     this.setup.rights = [...'KQkq'];
     this.showRead();
-    $('#bholder', this.root).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    window.scrollTo(0, 0);
   }
   showRead() {
     this.cg.set({ fen: '8/8/8/8/8/8/8/8', lastMove: undefined });
@@ -852,44 +894,41 @@ class LiveView {
     }
     this.renderPanel();
   }
-  // Tijdens het verbeteren gaat het camerabeeld even weg: dan staan de stukken om uit te kiezen direct onder het bord
-  foldCamera() {
-    const box = $('#cam', this.root);
-    const fold = !!this.setup && !this.setup.reading;
-    if (box.classList.contains('folded') && !fold) this.cam?.wake();
-    box.classList.toggle('folded', fold);
-  }
   renderSetup(body) {
     const st = this.setup;
     const fen = this.setupFen();
     const problem = setupProblem(fen);
     this.playerBars();
     this.drawMarks();
-    body.append(this.coach(`<div class="head">Stukken goed zetten</div><div>${st.tool === 'trash' ? 'Tik op de stukken die weg moeten.'
-      : st.tool ? 'Tik op de velden waar dit stuk moet staan.'
-        : 'Verplaats de stukken tot het klopt met het echte bord. Alles mag, en dit telt niet mee in de analyse.'}</div>`));
+    const doubt = st.read ? this.unsure().length : 0;
+    body.append(this.coach(`<div class="head">${st.reading ? '<span class="spin"></span> De camera leest het bord' : st.read ? 'Klopt dit met het echte bord?' : 'Stukken goed zetten'}</div><div>${st.reading ? 'Houd de telefoon even stil, met het hele bord in beeld.'
+      : st.failed ? 'De camera kon het bord niet goed genoeg zien. Houd het hele bord in beeld, wat meer van boven, en lees het nog eens.'
+        : st.tool === 'trash' ? 'Tik op de stukken die weg moeten.'
+          : st.tool ? 'Tik op de velden waar dit stuk moet staan.'
+            : `${doubt ? `Bij ${doubt === 1 ? 'het stuk met een cirkel' : `de ${doubt} stukken met een cirkel`} is de soort een gok. ` : ''}Sleep een stuk om het te verplaatsen, of kies er een uit de rij en tik op een veld.`}</div>`));
     const pal = h(`<div class="palette">${['w', 'b'].map(c => ROLES.map(([t, role, label]) => `<button type="button" data-tool="${c + t}" class="${st.tool === c + t ? 'on' : ''}" title="${label} (${NAME[c].toLowerCase()})" aria-label="${label} ${NAME[c].toLowerCase()}">${pieceImg(role, c)}</button>`).join('')
       + (c === 'w' ? `<button type="button" data-tool="trash" class="trash ${st.tool === 'trash' ? 'on' : ''}" title="Stukken weghalen" aria-label="Stukken weghalen">${TRASH}</button>` : '')).join('')}</div>`);
     pal.addEventListener('click', e => {
       const t = e.target.closest('[data-tool]')?.dataset.tool;
       if (t) this.setTool(t);
     });
-    if (st.failed) body.append(h('<div class="notice">De camera kon het bord niet goed genoeg zien. Houd het hele bord in beeld, wat meer van boven, en probeer het nog eens.</div>'));
-    else if (st.read) body.append(h(`<div class="notice">Gelezen met de camera: loop alle velden even na. ${this.unsure().length ? 'Bij de stukken met een cirkel is de soort een gok. ' : ''}Kies onder het bord het goede stuk en tik op het veld.</div>`));
     body.prepend(pal); // direct onder het bord, zodat je kunt kiezen en tikken zonder te schuiven
-    if (navigator.mediaDevices?.getUserMedia) {
-      const cam = this.buttons([
-        [st.reading ? 'Bezig met lezen…' : st.read ? 'Lees opnieuw met de camera' : 'Lees de stelling met de camera', () => this.readBoard(), st.read ? '' : 'btn-green btn-go'],
-        st.read && ['Stelling omdraaien', () => this.turnRead()],
-      ].filter(Boolean));
-      cam.firstElementChild.disabled = !!st.reading;
-      body.append(cam);
-    }
-    body.append(h('<div class="section-title">Wie is er aan zet?</div>'));
-    body.append(this.buttons(['w', 'b'].map(c => [`<span class="colordot ${c}"></span>${NAME[c]}`, () => { st.turn = c; this.renderPanel(); }, st.turn === c ? 'active' : ''])));
+    const quick = h('<div class="quick"></div>');
+    const add = (icon, label, fn, cls = '') => {
+      const b = h(`<button type="button" class="${cls}">${icon}<span>${label}</span></button>`);
+      b.addEventListener('click', fn);
+      quick.append(b);
+      return b;
+    };
+    if (navigator.mediaDevices?.getUserMedia) add(ICON.camera, st.reading ? 'Bezig…' : st.read || st.failed ? 'Lees opnieuw' : 'Lees met camera', () => this.readBoard(), st.read ? '' : 'main').disabled = !!st.reading;
+    if (st.read) add(ICON.flip, 'Omdraaien', () => this.turnRead());
+    add(ICON.newGame, 'Beginstelling', () => { st.read = null; this.setBoard(START_FEN); });
+    add(TRASH, 'Leeg bord', () => { st.read = null; this.setBoard('8/8/8/8/8/8/8/8 w - - 0 1'); });
+    pal.after(this.buttons(['w', 'b'].map(c => [`<span class="colordot ${c}"></span>${NAME[c]} aan zet`, () => { st.turn = c; this.renderPanel(); }, st.turn === c ? 'active' : ''])), quick);
     const castles = castlingPossible(fen.split(' ')[0]);
     if (castles.length) {
-      const box = h(`<div class="castle-rights"><div class="section-title">Wie mag er nog rokeren?</div><div>${castles.map(c => `<label><input type="checkbox" value="${c}" ${st.rights.includes(c) ? 'checked' : ''}> ${CASTLE_LABEL[c]}</label>`).join('')}</div></div>`);
+      const box = h(`<details class="castle-rights" ${st.castleOpen ? 'open' : ''}><summary>Wie mag er nog rokeren?</summary><div>${castles.map(c => `<label><input type="checkbox" value="${c}" ${st.rights.includes(c) ? 'checked' : ''}> ${CASTLE_LABEL[c]}</label>`).join('')}</div></details>`);
+      box.addEventListener('toggle', () => { st.castleOpen = box.open; });
       box.addEventListener('change', e => {
         const c = e.target.value;
         st.rights = e.target.checked ? [...st.rights, c] : st.rights.filter(x => x !== c);
@@ -899,15 +938,14 @@ class LiveView {
     }
     if (problem) body.append(h(`<div class="notice">${escRaw(problem)}</div>`));
     else if (this.s.ucis.length) body.append(h('<div class="notice">De analyse begint opnieuw vanaf deze stelling. De partij tot nu toe blijft bewaard.</div>'));
+    // altijd in beeld, op de plek waar anders de bediening staat
+    const nav = $('.setup-nav', this.root);
+    nav.innerHTML = '';
     const go = this.buttons([
       ['Annuleren', () => this.endSetup()],
-      ['Start analyse', () => this.endSetup(fen), 'btn-go btn-green'],
+      ['Klaar, begin vanaf hier', () => this.endSetup(fen), 'btn-green'],
     ]);
-    go.lastElementChild.disabled = !!problem;
-    body.append(go);
-    body.append(this.buttons([
-      ['Beginstelling', () => { st.read = null; this.setBoard(START_FEN); }],
-      ['Leeg bord', () => { st.read = null; this.setBoard('8/8/8/8/8/8/8/8 w - - 0 1'); }],
-    ]));
+    go.lastElementChild.disabled = !!problem || !!st.reading;
+    nav.append(...go.children);
   }
 }

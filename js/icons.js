@@ -46,6 +46,13 @@ export const CLS_HELP = {
 // Lijniconen voor knoppen en menu; de gevulde (kroon, vlag, ster) staan er los bij.
 const line = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 export const ICON = {
+  more: line('M5 12h.01M12 12h.01M19 12h.01'),
+  close: line('M6 6l12 12M18 6L6 18'),
+  undo: line('M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 10h-2'),
+  expand: line('M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'),
+  people: line('M9 5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM3 20c0-3.5 2.5-5 6-5s6 1.5 6 5M16 5.5a3.5 3.5 0 0 1 0 6M18 15.5c2 .7 3 2.2 3 4.5'),
+  clock: line('M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM12 7.5V12l3 2'),
+  newGame: line('M12 5v14M5 12h14'),
   list: line('M4 6h16M4 12h16M4 18h16'),
   book: line('M4 5h6a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v12a2 2 0 0 1 2-2h6z'),
   chart: line('M5 20V11M12 20V4M19 20v-6'),
