@@ -16,7 +16,7 @@ import { gameRating, skillGrades, baseline, SKILLS, SKILL_NL } from '../lib/skil
 import { info } from './glossary.js';
 import { BOT_LEVELS, levelById, levelForRating, pickBotMove } from '../lib/bot.js';
 import { clsIcon, CLS_HELP, ICON, resultIcon } from './icons.js';
-import { $, $$, h, esc as escRaw, fmtClock, evalWords, evClass, figHtml as esc, sanWords } from './util.js';
+import { $, $$, h, esc as escRaw, fmtClock, evalWords, evClass, figHtml as esc, sanWords, matDiff, rateDiff } from './util.js';
 import * as store from './store.js';
 import { gameOfReview } from './live-store.js';
 import { createEngine, borrowEngines, returnEngines, poolSize, LiveAnalyser } from './engine-web.js';
@@ -168,6 +168,12 @@ class ReviewView {
     const start = parseInt(params.get('ply') || '', 10);
     if (Number.isFinite(start)) { this.ply = Math.max(0, Math.min(this.n, start)); this.mode = 'review'; }
     this.gameEnd = endOfGame(new Chess(fenAt(this.game, this.n)), this.game.headers, analysis);
+    // Hoeveel rating deze partij je opleverde of kostte: komt uit je partijenlijst bij chess.com, dus iets later
+    this.rateDelta = null;
+    store.ratingChangesFor((analysis.playerColor === 'b' ? analysis.black : analysis.white)?.name, [analysis]).then(m => {
+      this.rateDelta = m.get(analysis.id) ?? null;
+      if (this.rateDelta !== null && this.root.isConnected && activeView === this) this.playerBars();
+    }).catch(() => { /* chess.com niet bereikbaar: dan alleen je rating */ });
     this.endT0 = null; // begintijd van de animatie aan het einde van een partij
     this.layout();
     this.onKey = e => this.key(e);
@@ -538,7 +544,7 @@ class ReviewView {
     const turn = fen.split(' ')[1];
     const info = c => {
       const diff = c === 'w' ? mat.w - mat.b : mat.b - mat.w;
-      const md = diff > 0 ? `<span class="matdiff">+${diff}</span>` : '';
+      const md = matDiff(diff);
       if (this.play) {
         const mine = c === this.play.userColor;
         const name = mine ? (store.setting('user') || 'Jij') : `Computer (${this.play.level.label})`;
@@ -553,7 +559,7 @@ class ReviewView {
       }
       return `<div class="avatar ${c}">${escRaw((p?.name || '?').slice(0, 2).toUpperCase())}</div>
         <span class="name">${escRaw(p?.name || (c === 'w' ? 'Wit' : 'Zwart'))}</span>${c === this.a.playerColor ? '<span class="you-tag">jij</span>' : ''}
-        ${p?.rating ? `<span class="rating">(${escRaw(p.rating)})</span>` : ''}${md}
+        ${p?.rating ? `<span class="rating">(${escRaw(p.rating)})</span>` : ''}${c === this.a.playerColor ? rateDiff(this.rateDelta) : ''}${md}
         ${clock !== null && clock !== undefined ? `<span class="clock ${turn === c ? 'active' : ''}">${fmtClock(clock)}</span>` : ''}`;
     };
     const topColor = this.orientation === 'white' ? 'b' : 'w';

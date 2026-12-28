@@ -1,8 +1,9 @@
 // Startpagina: je partijen als kaarten met de eindstelling, en op een breed scherm een voorbeeld ernaast.
 import * as store from './store.js';
-import { $, $$, h, esc, fmtDate, figHtml, waitPage, skeleton } from './util.js';
+import { $, $$, h, esc, fmtDate, figHtml, waitPage, skeleton, rateDiff } from './util.js';
 import { CLS, CLS_ORDER, SPECIAL, reviewGame } from '../lib/review.js';
 import { reviewOptions } from '../lib/analyse-game.js';
+import { ratingChanges } from '../lib/chesscom.js';
 import { parseGame } from '../lib/game.js';
 import { clsIcon, ICON, resultIcon, resultMark } from './icons.js';
 import { graphSvg } from './board-ui.js';
@@ -105,6 +106,7 @@ export async function renderHome(app) {
       && (a.playerColor === 'w' ? a.white : a.playerColor === 'b' ? a.black : null)?.name?.toLowerCase() === user.toLowerCase());
     return extra.length ? [...list, ...extra].sort((a, b) => b.endTime - a.endTime) : list;
   };
+  let changes = ratingChanges(games); // ratingverschil per partij; de oudste van elk tempo vult loadRatings aan
   games = withAnalysed(games);
 
   const byId = id => games.find(g => g.id === id);
@@ -133,6 +135,9 @@ export async function renderHome(app) {
     if (s.running && aa.isAnalysable(g)) return now('Analyseer');
     return '<span class="muted small">Nog niet geanalyseerd</span>';
   };
+  const myRating = g => (g.playerColor === 'w' ? g.white : g.playerColor === 'b' ? g.black : null)?.rating;
+  // je nieuwe rating na deze partij, met het verschil
+  const rateHtml = g => (g.rated && myRating(g) ? `Rating <b>${esc(myRating(g))}</b> ${rateDiff(changes.get(g.id))}` : '');
   const youHad = c => (c ? `<span class="you-had ${c}">jij had ${c === 'w' ? 'wit' : 'zwart'}</span>` : '');
   const cardHtml = (g, s) => {
     const opp = opponentOf(g);
@@ -143,6 +148,7 @@ export async function renderHome(app) {
         <a class="g-name" href="${urlOf(g)}"><small>tegen</small> ${esc(opp.name)}</a>
         <span class="g-line">${opening ? esc(opening) : esc(g.howNl)}</span>
         <span class="g-line">${youHad(g.playerColor)}${dayOf(g.date)}</span>
+        <span class="g-line g-rate">${rateHtml(g)}</span>
       </div>
       <div class="g-st">${status(g, s)}</div></div>`;
   };
@@ -186,6 +192,7 @@ export async function renderHome(app) {
           <div class="s-title">${resultIcon(g.outcome)}<h2>${TITLE[g.outcome] || 'Partij tegen'} ${esc(opponentOf(g).name)}</h2></div>
           <div class="muted">${esc(g.howNl ? g.howNl[0].toUpperCase() + g.howNl.slice(1) : 'Afgelopen')} na ${movesOf(g)} zetten${opening ? `, ${esc(opening)}` : ''}</div>
           <div>${youHad(g.playerColor)}</div>
+          <div class="g-rate" id="s-rate">${rateHtml(g)}</div>
           ${a ? `<div class="s-acc"><div><b>${acc(pc)}</b><span>jij</span></div><div class="muted"><b>${acc(other)}</b><span>${esc(opponentOf(g).name)}</span></div></div>` : `<div class="muted small">Tegenstander: rating ${esc(opponentOf(g).rating ?? '?')}</div>`}
         </div></div>
       <div id="s-more"></div>
@@ -312,8 +319,61 @@ export async function renderHome(app) {
       if (st.dataset.html !== html) { st.dataset.html = html; st.innerHTML = html; }
     }
   };
+  // Ratingverschillen aanvullen met de partijen vóór deze lijst
+  const loadRatings = () => store.ratingChangesFor(user, games).then(m => {
+    if (!box.isConnected) return;
+    changes = m;
+    for (const card of $$('.g-card', box)) {
+      const g = byId(card.dataset.id);
+      if (g) $('.g-rate', card).innerHTML = rateHtml(g);
+    }
+    const g = byId(selected);
+    if (g && $('#s-rate', side)) $('#s-rate', side).innerHTML = rateHtml(g);
+  }).catch(() => { /* chess.com even niet bereikbaar: dan zonder de ontbrekende verschillen */ });
+
+  // Pijltje omhoog/omlaag: de vorige of volgende partij in het voorbeeld; Enter opent hem.
+  let sideT = null;
+  let sideAt = 0;
+  const onKey = e => {
+    if (!box.isConnected) { window.removeEventListener('keydown', onKey); return; }
+    if (!WIDE.matches || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    if (e.target.closest?.('input, select, textarea, dialog') || $('dialog[open]')) return;
+    if (e.key === 'Enter') {
+      const g = byId(selected);
+      if (!g || e.target.closest?.('a, button')) return; // een knop of link met de focus doet zijn eigen ding
+      e.preventDefault();
+      fromGame = window.scrollY;
+      location.hash = urlOf(g);
+      return;
+    }
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    const cards = $$('.g-card', box);
+    if (!step || !cards.length) return;
+    e.preventDefault();
+    const more = $('#more', box);
+    const onMore = document.activeElement === more;
+    document.activeElement?.blur(); // anders zou Enter de knop of link met de focus indrukken
+    const i = cards.findIndex(c => c.dataset.id === selected);
+    const card = cards[onMore && step < 0 ? i : i + step];
+    if (!card) {
+      // onderaan: door naar "Oudere partijen laden" (Enter laadt ze); bovenaan: helemaal terug naar boven
+      if (step > 0) more?.focus(); else window.scrollTo(0, 0);
+      return;
+    }
+    cards[i]?.classList.remove('sel');
+    card.classList.add('sel');
+    card.scrollIntoView({ block: 'nearest' });
+    selected = card.dataset.id;
+    // Houd je de toets ingedrukt, dan het (zwaardere) voorbeeld niet bij elke partij tekenen
+    clearTimeout(sideT);
+    const show = () => { sideAt = Date.now(); if (box.isConnected) { paintSide(); side.scrollTop = 0; } };
+    if (Date.now() - sideAt > 200) show(); else sideT = setTimeout(show, 120);
+  };
+  window.addEventListener('keydown', onKey);
+
   paintFilters();
   paint();
+  if (!cached) loadRatings();
   if (fromGame) { window.scrollTo(0, fromGame); fromGame = 0; }
   if (!ready) doneP.then(m => { if (!box.isConnected) return; done = m; ready = true; games = withAnalysed(games); paint(); });
   const offUpgrade = store.onUpgraded(async () => {
@@ -335,13 +395,16 @@ export async function renderHome(app) {
   if (cached) {
     freshP.then(fresh => {
       if (!box.isConnected || !fresh.length) return;
+      const newChanges = ratingChanges(fresh);
       fresh = withAnalysed(fresh);
       const key = list => list.map(g => `${g.id}:${g.outcome}`).join();
-      if (key(fresh) === key(games)) return;
+      if (key(fresh) === key(games)) { loadRatings(); return; }
       if (selected === games[0]?.id) selected = null; // stond je op de nieuwste, dan nu weer op de nieuwste
       games = fresh;
+      changes = newChanges;
       paintFilters();
       paint();
+      loadRatings();
     }).catch(() => { /* chess.com even niet bereikbaar: de bewaarde lijst blijft staan */ });
   }
 }
