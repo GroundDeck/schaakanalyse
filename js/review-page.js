@@ -17,6 +17,7 @@ import { info } from './glossary.js';
 import { BOT_LEVELS, levelById, levelForRating, pickBotMove } from '../lib/bot.js';
 import { clsIcon, CLS_HELP, ICON, resultIcon } from './icons.js';
 import { $, $$, h, esc as escRaw, fmtClock, evalWords, evClass, figHtml as esc, sanWords, matDiff, rateDiff } from './util.js';
+import { openSheet } from './sheet.js';
 import * as store from './store.js';
 import { gameOfReview } from './live-store.js';
 import { createEngine, borrowEngines, returnEngines, poolSize, LiveAnalyser } from './engine-web.js';
@@ -26,6 +27,7 @@ import { PREVIEW_BLUE, BRUSHES, markSquares, EVALBAR_HTML, uciMove, arrow, squar
 
 const CELEBRATE_MS = 1900; // duur van de animatie bij Briljant/Geweldig/Lastig (gelijk aan css/app.css)
 const PER_POSITION_MS = 2500; // tijdslimiet per stelling bij een volledige partij-analyse
+const STACKED = matchMedia('(max-width: 900px), (orientation: portrait) and (max-width: 1100px)'); // bord boven, paneel eronder (css/app.css)
 const PHONE = matchMedia('(max-width: 600px)'); // gelijk aan de telefoonregels in css/app.css
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -287,6 +289,7 @@ class ReviewView {
 
   makeBoard() {
     this.cg = Chessground($('#board', this.root), {
+      addDimensionsCssVarsTo: $('#bholder', this.root), // zodat .overlay precies even groot is als het bord (css/app.css)
       orientation: this.orientation,
       coordinates: true,
       ranksPosition: 'left',
@@ -744,20 +747,35 @@ class ReviewView {
     this.fitVerdict();
   }
 
-  // De hele uitleg moet in het vak passen, zonder scrollen: eerst wat kleinere letters.
-  // Past het dan nog niet, dan groeit het vak voor deze ene zet.
+  // De uitleg moet in het vak passen, zonder scrollen en zonder dat het bord verspringt: eerst wat kleinere letters.
+  // Past het dan nog niet, dan zoveel regels als er passen, met een knop voor de hele uitleg.
   fitVerdict() {
     const box = $('#verdict', this.root);
     const txt = $('.txt', box);
-    box.classList.remove('grow');
+    $('.more-text', box)?.remove();
     if (!txt) return;
-    txt.style.fontSize = '';
+    txt.classList.remove('cut');
+    txt.style.cssText = '';
     const tooLong = () => txt.scrollHeight > txt.clientHeight + 1;
-    for (const size of [14, 13.5, 13]) {
+    for (const size of [14, 13.5, 13, 12.5]) {
       if (!tooLong()) return;
       txt.style.fontSize = `${size}px`;
     }
-    if (tooLong()) box.classList.add('grow');
+    if (!tooLong()) return;
+    txt.style.fontSize = '13.5px';
+    const full = txt.innerHTML;
+    const more = h('<button type="button" class="more-text">Lees alles</button>');
+    more.addEventListener('click', () => {
+      const all = h(`<div class="full-text">${full}</div>`);
+      for (const l of $$('.mvlink', all)) l.replaceWith(h(`<b>${l.innerHTML}</b>`)); // hier geen bord om de zet op te tonen
+      openSheet(this.root, $('.ttl', box)?.innerHTML || 'Uitleg', all);
+    });
+    txt.after(more);
+    const line = parseFloat(getComputedStyle(txt).lineHeight);
+    const room = txt.clientHeight;
+    txt.classList.add('cut');
+    const lines = Math.floor((room + 1) / line);
+    if (lines) txt.style.webkitLineClamp = lines; else txt.style.display = 'none';
   }
 
   buildStrip() {
@@ -876,6 +894,11 @@ class ReviewView {
 
   // ---------- paneel ----------
   renderPanel() {
+    // Staat het paneel onder het bord, dan schuift een pagina die korter wordt het bord weg als je naar beneden gescrold
+    // bent. Daarom tijdens het tekenen de hoogte vasthouden …
+    const panel = $('.panel', this.root);
+    const stacked = STACKED.matches && !this.phone;
+    panel.style.minHeight = stacked ? `${Math.ceil(panel.getBoundingClientRect().height)}px` : '';
     const body = $('#pbody', this.root);
     body.innerHTML = '';
     const side = $('#pside', this.root);
@@ -896,6 +919,11 @@ class ReviewView {
     else this.renderReviewMode(body);
     body.scrollTop = 0;
     this.renderDock();
+    // en de uitleg wordt alleen groter en nooit kleiner
+    const top = $('#ptop', this.root);
+    if (stacked) top.style.minHeight = `${this.topH = Math.max(this.topH || 0, top.offsetHeight)}px`;
+    else top.style.minHeight = '';
+    panel.style.minHeight = '';
     this.paintStrip();
   }
 
@@ -1144,7 +1172,7 @@ class ReviewView {
       const showLine = !hide && m.bestLineSan && (why || BAD.includes(m.cls) || (this.phone && m.bestUci !== m.uci && m.cls !== 'book'));
       // telefoon: "Een fout." of "Uitstekend van Jan." staat al in de kop erboven
       const short = t => (this.phone ? t.replace(/^(?:De beste zet|Uitstekend|Goede zet|Een fout|Niet de beste keuze|Gemiste kans)(?: van [^\s.]+)?\. (?=\S)/, '') : t);
-      const text = this.linkify(short(showLine ? m.text.replace(/ (?:(?:Beter(?: voor .+?)? was|Nog sterker was) .*|\S+ was net iets beter\.)$/, '') : m.text), this.ply, { hide });
+      const text = this.linkify(short(showLine ? m.text.replace(/ (?:(?:Beter(?: voor .+?)? was|Nog sterker was) .*|\S+ was net iets beter\.|Objectief was \S+ iets sterker\.)$/, '') : m.text), this.ply, { hide });
       const play = (t, title) => `<button type="button" class="play-line" title="${title}">${t}</button>`;
       let best = '';
       // telefoon: de beste zet staat altijd in beeld op een vaste regel onderin het vak, de reden loopt mee in de tekst

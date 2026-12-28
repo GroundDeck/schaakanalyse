@@ -138,7 +138,7 @@ export async function renderHome(app) {
   const myRating = g => (g.playerColor === 'w' ? g.white : g.playerColor === 'b' ? g.black : null)?.rating;
   // je nieuwe rating na deze partij, met het verschil
   const rateHtml = g => (g.rated && myRating(g) ? `Rating <b>${esc(myRating(g))}</b> ${rateDiff(changes.get(g.id))}` : '');
-  const youHad = c => (c ? `<span class="you-had ${c}">jij had ${c === 'w' ? 'wit' : 'zwart'}</span>` : '');
+  const youHad = c => (c ? `<span class="you-had ${c}" title="Jouw kleur">${c === 'w' ? 'wit' : 'zwart'}</span>` : '');
   const cardHtml = (g, s) => {
     const opp = opponentOf(g);
     const opening = openingOf(g, done.get(g.id));

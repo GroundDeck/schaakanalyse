@@ -100,7 +100,7 @@ export async function renderBrilliant(root) {
         <div class="gem-text"><b>${m.n}${m.c === 'w' ? '.' : '...'} ${esc(m.san)}</b><span class="muted small">tegen ${escRaw(a.opponent || 'onbekend')} · ${fmtDate(a.date)}</span></div></a>`);
       $('.gems', home).append(card);
       $('.gem-board', card).style.setProperty('--lm', hexA(CLS[cls].color, 0.55));
-      boards.push(Chessground($('.cg-wrap', card), { fen: mv.fenAfter, orientation: color, viewOnly: true, coordinates: false, lastMove: [mv.from, mv.to], animation: { enabled: false } }));
+      boards.push(Chessground($('.cg-wrap', card), { addDimensionsCssVarsTo: $('.gem-board', card), fen: mv.fenAfter, orientation: color, viewOnly: true, coordinates: false, lastMove: [mv.from, mv.to], animation: { enabled: false } }));
       $('.overlay', card).append(clsBadge(cls, mv.to, color));
     }
     if (list.length > shown) {
