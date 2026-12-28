@@ -123,6 +123,7 @@ class LiveView {
     $$('[data-nav]', this.root).forEach(b => b.addEventListener('click', () => this.nav(b.dataset.nav)));
     $('#pbody', this.root).addEventListener('click', e => { if (e.target.closest('.spoiler')) this.nav('best'); });
     this.cg = Chessground($('#board', this.root), {
+      addDimensionsCssVarsTo: $('#bholder', this.root), // zodat .overlay precies even groot is als het bord (css/app.css)
       orientation: this.s.orientation,
       coordinates: true,
       ranksPosition: 'left',
@@ -546,7 +547,7 @@ class LiveView {
     const re = new RegExp(`(?:\\d+\\.(?:\\.\\.)?\\s)?(?<![\\w-])${safe}(?![\\w-])(?:\\s(?:\\d+\\.\\s)?${MOVE})*`, 'g');
     // alleen in het deel over het antwoord; dezelfde zet in "Beter voor wit was …" hoort bij een andere stelling
     const hidden = '\u0000';
-    const ANSWER = /Kans voor .*?(?= Beter voor | Met | (?:De|Het) \S+ op \S+ van |$)|het juiste antwoord \(.*?\)|Het vervolg .*$/g;
+    const ANSWER = /Kans voor .*?(?= Beter voor | Met | (?:De|Het) \S+ op \S+ van |$)|het juiste antwoord \(.*?\)|(?:Slaat|Sla jij|Zwart kan het offer|Wit kan het offer|Je tegenstander kan het offer|Neem het offer) .*$/g;
     return m.text.replace(ANSWER, part => part.replace(re, hidden)).split(hidden).map(esc)
       .join('<button type="button" class="spoiler" title="Toon de beste zet">zet verborgen</button>');
   }

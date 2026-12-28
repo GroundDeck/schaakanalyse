@@ -141,7 +141,9 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 
 .board-holder { position: relative; width: var(--board); height: var(--board); flex: none; }
 .board-holder .cg-wrap { width: 100%; height: 100%; }
-.board-holder .overlay { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+/* Chessground rondt het bord af op hele pixels per veld en zet die maat in ---cg-width/-height; de laag erboven doet mee,
+   anders schuiven gekleurde velden en icoontjes naar rechtsonder van hun veld af */
+.board-holder .overlay { position: absolute; top: 0; left: 0; width: var(---cg-width, 100%); height: var(---cg-height, 100%); pointer-events: none; z-index: 5; }
 .board-holder .overlay .badge {
   position: absolute; width: 5.4%; height: 5.4%; transform: translate(-60%, -40%);
   filter: drop-shadow(0 2px 2px rgba(0,0,0,.45));
@@ -819,7 +821,8 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
   .analysis .verdict .head { flex: none; margin-bottom: 3px; }
   .analysis .verdict .ttl { min-width: 0; line-height: 1.2; }
   .analysis .verdict .txt { flex: 1; min-height: 0; overflow: hidden; }
-  .analysis .verdict.grow { min-height: 0; height: auto; }
+  .analysis .verdict .txt.cut { display: -webkit-box; -webkit-box-orient: vertical; flex: none; }
+  .analysis .verdict .more-text { align-self: flex-end; border: 0; background: none; padding: 0 0 0 12px; font: inherit; font-size: 13px; line-height: 1.2; font-weight: 700; color: var(--b-link2); }
   .analysis .verdict .bestline { flex: none; display: flex; align-items: center; gap: 8px; margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--b-line); }
   .analysis .verdict .bestline b { flex: none; }
   .analysis .verdict .bl-moves { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

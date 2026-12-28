@@ -55,6 +55,7 @@ export class BoardSession {
     });
     this.orientation = 'white';
     this.cg = Chessground($('#board', this.root), {
+      addDimensionsCssVarsTo: $('#bholder', this.root), // zodat .overlay precies even groot is als het bord (css/app.css)
       orientation: 'white',
       coordinates: true,
       ranksPosition: 'left',
