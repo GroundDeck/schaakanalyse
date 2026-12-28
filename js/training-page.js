@@ -2,7 +2,7 @@
 // Oefenstof: basiseindspelen (K+D/K+T tegen K) en stellingen uit je eigen geanalyseerde partijen.
 import { Chess } from '../vendor/chess.js';
 import * as store from './store.js';
-import { $, $$, h, esc as escRaw, figHtml as esc, pieceIcons } from './util.js';
+import { $, $$, h, esc as escRaw, figHtml as esc, pieceIcons, waitPage, skeleton } from './util.js';
 import { ICON } from './icons.js';
 import { MODULES, moduleById, buildPuzzlesAsync, recommend, startPosition, randomMateIn1, promotedSafely, kingMoves } from '../lib/training.js';
 import { explainCandidate, candidateClass } from '../lib/explain-move.js';
@@ -50,13 +50,17 @@ function recordStat(id, key, n = 1) {
 async function loadData(onStatus) {
   onStatus?.('Partijen laden…');
   const analyses = await store.fullAnalyses();
-  const key = analyses.map(a => a.id).sort().join(',');
+  const key = analyses.map(a => `${a.id}:${a.review?.v}`).sort().join(',');
   if (dataCache?.key === key) return dataCache;
   onStatus?.('Oefeningen zoeken in je partijen…');
   const puzzles = await buildPuzzlesAsync(analyses, (k, n) => onStatus?.(`Oefeningen zoeken in je partijen… ${k}/${n}`));
   dataCache = { key, analyses, puzzles };
   return dataCache;
 }
+// Alvast uitrekenen terwijl je op een andere pagina bent, zodat Training meteen opent.
+export function warmTraining() { return loadData().catch(() => {}); }
+
+const WAIT = `<div class="home"><h1>Training</h1><div class="muted" id="tr-status">Laden…</div>${skeleton(5)}</div>`;
 
 export async function renderTraining(root, parts) {
   cleanupTraining();
@@ -75,16 +79,20 @@ export function cleanupTraining() {
 
 // ---------- overzicht ----------
 async function renderOverview(root) {
-  root.innerHTML = '<div class="home"><h1>Training</h1><div class="muted" id="tr-status">Laden…</div></div>';
-  const status = $('#tr-status', root);
+  const current = waitPage(root, WAIT);
   let data;
+  let recent = null;
   try {
-    data = await loadData(t => { status.textContent = t; });
+    const user = store.setting('user');
+    [data, recent] = await Promise.all([
+      loadData(t => { const s = $('#tr-status', root); if (s) s.textContent = t; }),
+      user ? store.cachedRecentGames(user, 1).catch(() => null) : null,
+    ]);
   } catch (e) {
-    status.innerHTML = `<div class="err">Kon je partijen niet laden: ${esc(e.message)}</div>`;
+    if (current()) root.innerHTML = `<div class="home"><h1>Training</h1><div class="err">Kon je partijen niet laden: ${esc(e.message)}</div></div>`;
     return;
   }
-  if (!root.isConnected || !$('#tr-status', root)) return;
+  if (!current()) return;
   const prog = progress();
   const { games, recs } = recommend(data.analyses, prog.modules || {});
   const top = recs[0];
@@ -132,7 +140,7 @@ async function renderOverview(root) {
         <a class="btn btn-green" href="#/training/${topMod.id}">Start</a>
       </div>
     </div>
-    <div class="mod-grid">
+    <div class="mod-grid two">
       <a class="mod-card" href="#/training/puzzels"><div class="mod-top"><div class="mod-icon">${pieceIcons('♞')}</div><div><div class="mod-title">Puzzels</div><div class="mod-sub">Op jouw niveau, per thema of op tijd</div></div></div>
         <div class="mod-desc">Duizenden puzzels uit echte partijen: vorken, penningen, mat en meer. Ze groeien mee met wat je kunt.</div>
         <div class="mod-stat">${store.setting('puzzles')?.n ? `Puzzelrating ${store.setting('puzzles').rating} · ${store.setting('puzzles').n} gedaan` : 'Nog niet geoefend'}</div></a>
@@ -146,18 +154,16 @@ async function renderOverview(root) {
     <div class="mod-grid">${MODULES.filter(m => m.group !== 'basis').map(card).join('')}</div>
     <p class="muted small" style="margin-top:14px">Hoe kiest de app? Hij telt in je laatste partijen hoe vaak je pat zette terwijl je gewonnen stond, stukken liet hangen, gratis materiaal liet liggen en mat miste. Wat het vaakst misgaat (vergeleken met een haalbaar doel) komt bovenaan. Oefen je ergens veel op, dan schuift de volgende vanzelf naar boven. Dit wordt elke keer opnieuw uitgerekend uit je geanalyseerde partijen: nieuwe fouten geven vanzelf nieuwe oefeningen, ook zonder update van de app.</p>
   </div>`;
-  checkNewGames(root, data);
+  checkNewGames(root, data, recent);
 }
 
 // Nieuwe partijen die nog niet geanalyseerd zijn? Dan kun je ze hier in één keer laten analyseren,
 // zodat hun fouten meetellen in de aanbeveling en de oefeningen.
 // Alle partijen van de laatste maand die nog niet geanalyseerd zijn (geen maximum meer: na "Alle N analyseren" is de balk weg).
-async function checkNewGames(root, data) {
+async function checkNewGames(root, data, recent) {
   const box = $('#tr-new', root);
   const user = store.setting('user');
   if (!box || !user) return;
-  let recent;
-  try { recent = await store.recentGames(user, 1, 0, 40000); } catch { return; }
   const have = new Set(data.analyses.map(a => a.id));
   const todoAll = () => recent.filter(g => !have.has(g.id) && aa.isAnalysable(g));
   let changed = false;
@@ -176,7 +182,10 @@ async function checkNewGames(root, data) {
     $('button', box).addEventListener('click', () => aa.enqueue(todo, { fast: true }));
     return true;
   };
-  paint(aa.state());
+  // eerst met de bewaarde lijst (staat er dan meteen, dus niets verspringt), daarna met de verse van chess.com
+  if (recent) paint(aa.state());
+  try { recent = await store.recentGames(user, 1, 0, 40000); } catch { if (!recent) return; }
+  if (!paint(aa.state())) return;
   const unsub = aa.onChange(s => {
     if (s.saved) { have.add(s.saved.id); changed = true; }
     if (!paint(s)) { unsub(); return; }
@@ -193,17 +202,17 @@ async function checkNewGames(root, data) {
 async function renderSession(root, id) {
   const mod = moduleById(id);
   if (!mod) { location.hash = '#/training'; return; }
-  root.innerHTML = '<div class="home"><h1>Training</h1><div class="muted" id="tr-status">Laden…</div></div>';
+  const current = waitPage(root, WAIT);
   let data = { puzzles: {} };
   if (mod.kind !== 'endgame' && mod.kind !== 'drill') {
     try {
       data = await loadData(t => { const s = $('#tr-status', root); if (s) s.textContent = t; });
     } catch (e) {
-      root.innerHTML = `<div class="home"><div class="err">Kon je partijen niet laden: ${esc(e.message)}</div></div>`;
+      if (current()) root.innerHTML = `<div class="home"><div class="err">Kon je partijen niet laden: ${esc(e.message)}</div></div>`;
       return;
     }
-    if (!$('#tr-status', root)) return;
   }
+  if (!current()) return;
   active = new Session(root, mod, data.puzzles[mod.id] || []);
 }
 

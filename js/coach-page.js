@@ -2,7 +2,7 @@
 // Na jouw zet kijkt de coach eerst (zelfde beoordeling als in de analyse), daarna speelt de computer.
 import { Chess } from '../vendor/chess.js';
 import * as store from './store.js';
-import { $, h, esc as escRaw, figHtml as esc, sanWords } from './util.js';
+import { $, h, esc as escRaw, figHtml as esc, sanWords, waitPage } from './util.js';
 import { ICON, clsIcon } from './icons.js';
 import { buildGame, formatLine, PIECE_NAME, pvToSan, START_FEN } from '../lib/game.js';
 import { reviewGame, fenAt, CLS } from '../lib/review.js';
@@ -33,10 +33,9 @@ export function cleanupCoach() {
 }
 
 export async function renderCoach(root) {
-  root.innerHTML = '<div class="home"><h1>Speel met de coach</h1><div class="muted" id="co-status">Laden…</div></div>';
-  const status = $('#co-status', root);
+  const current = waitPage(root, '<div class="home"><h1>Speel met de coach</h1><div class="muted">Laden…</div></div>');
   const [rating, openings] = await Promise.all([store.myRating(), store.openings().catch(() => null)]);
-  if (!status.isConnected) return; // intussen al naar een andere pagina
+  if (!current()) return; // intussen al naar een andere pagina
   const saved = store.setting('coachGame');
   if (saved?.ucis?.length) active = new CoachGame(root, { rating, openings, ...saved });
   else renderSetup(root, rating, openings);

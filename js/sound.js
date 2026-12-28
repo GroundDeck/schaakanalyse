@@ -12,7 +12,7 @@ function audio() {
   if (!ctx) {
     const C = window.AudioContext || window.webkitAudioContext;
     if (!C) return null;
-    ctx = new C();
+    ctx = new C({ latencyHint: 'interactive' });
     master = ctx.createGain();
     master.gain.value = 0.9;
     master.connect(ctx.destination);
@@ -38,6 +38,16 @@ function bufferFor(kind) {
   const list = buffers.get(kind);
   return list[Math.floor(Math.random() * list.length)];
 }
+
+// Alle geluiden klaarzetten bij de eerste aanraking (eerder mag een browser geen geluid starten), in stukjes, zodat
+// de eerste zet niet hapert.
+function prepare() {
+  if (!soundEnabled() || !audio()) return;
+  const todo = [...SOUND_KINDS];
+  const next = () => { const k = todo.shift(); if (k) { bufferFor(k); setTimeout(next, 30); } };
+  setTimeout(next, 0);
+}
+for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, prepare, { once: true, capture: true });
 
 export function soundEnabled() { return store.setting('sound') !== false; }
 

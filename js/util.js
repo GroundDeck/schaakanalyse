@@ -7,6 +7,24 @@ export function h(html) {
   t.innerHTML = html.trim();
   return t.content.firstElementChild;
 }
+// Een pagina die eerst gegevens nodig heeft: de vorige pagina blijft staan tot de nieuwe klaar is, zodat er bij wisselen
+// niets verspringt. Duurt het langer dan een oogwenk, dan komt `html` (het wachtscherm) er alsnog voor in de plaats.
+// Geeft een functie terug: true = deze pagina is nog aan de beurt, false = er is intussen een andere geopend.
+export function waitPage(root, html, ms = 250) {
+  const turn = root.pageTurn = {};
+  const toTop = () => { if (root.toTop) { root.toTop = false; window.scrollTo(0, 0); } }; // gezet door route() in js/main.js
+  const show = () => { if (root.pageTurn === turn) { root.innerHTML = html; toTop(); } };
+  const t = root.childElementCount ? setTimeout(show, ms) : 0;
+  if (!t) show();
+  return () => {
+    clearTimeout(t);
+    if (root.pageTurn !== turn) return false;
+    toTop();
+    return true;
+  };
+}
+export const skeleton = n => `<div class="skel" aria-hidden="true">${'<i></i>'.repeat(n)}</div>`;
+
 export function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }

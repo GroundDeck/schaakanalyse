@@ -1,7 +1,7 @@
 // Geavanceerde statistieken (opening, tactiek, strategie, eindspel, partijrating) en de verzameling briljante zetten.
 import { Chessground } from '../vendor/chessground.js';
 import * as store from './store.js';
-import { $, $$, h, esc as escRaw, fmtDate, figHtml as esc } from './util.js';
+import { $, $$, h, esc as escRaw, fmtDate, figHtml as esc, waitPage, skeleton } from './util.js';
 import { CLS } from '../lib/review.js';
 import { parseGame } from '../lib/game.js';
 import { advancedStats, SKILLS, SKILL_NL } from '../lib/skills.js';
@@ -72,10 +72,11 @@ function ratingLine({ ratings }) {
 
 // ---------- briljante zetten ----------
 export async function renderBrilliant(root) {
-  root.innerHTML = '<div class="home"><h1>Briljante zetten</h1><div class="muted">Laden…</div></div>';
+  const current = waitPage(root, `<div class="home"><h1>Briljante zetten</h1><div class="muted">Laden…</div>${skeleton(4)}</div>`);
   const all = (await store.fullAnalyses()).filter(a => a.playerColor && a.review?.moves);
+  if (!current()) return;
+  root.innerHTML = '<div class="home"></div>';
   const home = $('.home', root);
-  if (!home?.isConnected) return;
   const found = cls => all.sort((a, b) => byDate(b, a)).flatMap(a => a.review.moves.filter(m => m.c === a.playerColor && m.cls === cls).map(m => ({ a, m })));
   const sets = { brilliant: found('brilliant'), great: found('great') };
   let cls = sets.brilliant.length || !sets.great.length ? 'brilliant' : 'great';
