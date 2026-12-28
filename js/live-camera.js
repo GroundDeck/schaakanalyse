@@ -22,7 +22,9 @@ const ERRORS = {
   NotReadableError: 'De camera is al in gebruik door een andere app.',
 };
 
-// app: { position(): { fen, prevFen, lastUci, over, busy }, addMoves(ucis, replace), undo(), orientation(), fix(read), pieces(found), closed() }
+// app: { position(): { fen, prevFen, lastUci, over, busy }, addMoves(ucis, replace), undo(), orientation(), readBoard(), restart(), atStart(), doubt(velden), pieces(found), closed() }
+const WATCHING = 'Ik kijk mee. Doe een zet op het bord en haal je hand weg.';
+
 export class LiveCamera {
   constructor(el, app) {
     this.el = el;
@@ -32,8 +34,16 @@ export class LiveCamera {
     this.canvas = document.createElement('canvas');
     this.ctx = this.canvas.getContext('2d', { willReadFrequently: true });
     this.el.innerHTML = `<div class="cam">
-      <div class="cam-view"><video playsinline muted></video><canvas></canvas><div class="cam-handles"></div></div>
-      <div class="cam-status" role="status"></div><div class="cam-bar"></div></div>`;
+      <div class="cam-view"><video playsinline muted></video><canvas></canvas><div class="cam-handles"></div>
+        <button type="button" class="cam-ic cam-off" title="Camera uit" aria-label="Camera uit">${ICON.close}</button>
+        <button type="button" class="cam-ic cam-eye" title="Tekening over het beeld" aria-label="Tekening over het beeld">${ICON.eye}</button>
+        <button type="button" class="cam-ic cam-size" title="Groter of kleiner" aria-label="Camerabeeld groter of kleiner">${ICON.expand}</button></div>
+      <div class="cam-side"><div class="cam-status" role="status"></div><div class="cam-bar"></div></div></div>`;
+    $('.cam-off', el).addEventListener('click', () => this.app.closed());
+    $('.cam-size', el).addEventListener('click', () => $('.cam', el).classList.toggle('big'));
+    const eye = $('.cam-eye', el);
+    eye.setAttribute('aria-pressed', this.overlay);
+    eye.addEventListener('click', () => { this.overlay = !this.overlay; store.setSetting('camOverlay', this.overlay); eye.setAttribute('aria-pressed', this.overlay); });
     this.video = $('video', el);
     this.top = $('canvas', el);
     this.video.addEventListener('resize', () => this.onVideoSize());
@@ -122,6 +132,7 @@ export class LiveCamera {
   }
   askCorners() {
     this.phase = 'corners';
+    $('.cam', this.el).classList.add('big');
     // punten als deel van het beeld (0..1), in de volgorde linksboven, rechtsboven, rechtsonder, linksonder
     const saved = store.setting('camCorners');
     this.points ||= saved?.points || [[0.25, 0.25], [0.75, 0.25], [0.9, 0.8], [0.1, 0.8]];
@@ -180,6 +191,7 @@ export class LiveCamera {
 
   // ---------- volgen ----------
   follow() {
+    if (this.phase === 'corners') $('.cam', this.el).classList.remove('big');
     this.phase = 'follow';
     this.options = null;
     this.seen = null;
@@ -187,7 +199,7 @@ export class LiveCamera {
     this.trouble = null;
     this.tries = 0;
     this.drawHandles();
-    this.said = 'Ik kijk mee. Doe een zet op het bord en haal je hand weg.';
+    this.said = WATCHING;
     this.status(this.reading ? READING : SEARCHING);
     this.followBar();
   }
@@ -195,12 +207,10 @@ export class LiveCamera {
     if (this.phase !== 'follow') return;
     this.bar([
       ...(this.options || []).map(o => [esc(o.sans.join(' + ')), () => this.accept(o.ucis), 'btn-green btn-go']),
-      this.trouble === 'mismatch' && ['Lees de stelling', () => this.app.fix(true), 'btn-green btn-go'],
-      this.trouble === 'mismatch' && ['Stukken goed zetten', () => this.app.fix(false)],
-      this.seen && !this.options && ['Klopt niet', () => this.wrong()],
-      [`${ICON.eye} Overlay`, () => { this.overlay = !this.overlay; store.setSetting('camOverlay', this.overlay); this.followBar(); }, this.overlay ? 'active' : ''],
+      this.trouble === 'mismatch' && ['Neem dit bord over', () => this.app.readBoard(), 'btn-green btn-go'],
+      this.trouble === 'mismatch' && !this.app.atStart() && ['Begin opnieuw', () => this.app.restart()],
+      this.seen && !this.options && this.trouble !== 'mismatch' && ['Klopt niet', () => this.wrong()],
       this.trouble === 'search' && ['Hoeken zelf aanwijzen', () => this.askCorners()],
-      ['Camera uit', () => this.app.closed()],
     ]);
   }
   setTrouble(what) {
@@ -222,7 +232,16 @@ export class LiveCamera {
     this.reading = READS;
     if (!this.stream) return; // de camera start nog: loop pakt het straks op
     if (this.phase === 'corners') this.follow();
+    this.forget();
     this.status(READING);
+  }
+  // Niets meer volgen; bij het volgende beeld begint hij weer vers met de stelling van dat moment
+  forget() {
+    this.fen = null;
+    this.H = null;
+    this.trouble = this.options = this.seen = null;
+    this.app.doubt([]);
+    this.bar([]);
   }
   // Steeds één beeld tegelijk naar de worker; het volgende gaat pas als het antwoord er is
   loop() {
@@ -237,13 +256,18 @@ export class LiveCamera {
       return;
     }
     const pos = this.app.position();
-    if (pos.busy) { this.H = null; return; }
+    if (pos.busy) { // op het scherm worden stukken goed gezet: alleen beeld, om mee te vergelijken
+      if (this.fen !== null) { this.forget(); this.status('Vergelijk met het echte bord.'); }
+      return;
+    }
     const image = this.grab();
     if (!image) return;
     if (this.fen !== pos.fen) { // zet erbij of eraf, hier of met de hand op het scherm
       this.fen = pos.fen;
       this.options = null;
       this.seen = null;
+      this.trouble = null;
+      this.say(WATCHING);
       this.followBar();
     }
     this.sent = { fen: pos.fen, size: `${image.width}x${image.height}` };
@@ -259,13 +283,14 @@ export class LiveCamera {
       if (!this.reading) return;
       if (!r.found && --this.reading) return;
       this.reading = 0;
-      this.status(r.found ? 'Stelling gelezen. Controleer hem op het bord hierboven.' : 'Ik kon het bord niet goed zien. Houd het hele bord in beeld, wat meer van boven, en probeer het nog eens.', r.found ? 'ok' : 'warn');
+      this.status(r.found ? 'Stelling gelezen. Vergelijk hem met het beeld.' : 'Ik kon het bord niet goed zien. Houd het hele bord in beeld, wat meer van boven, en probeer het nog eens.', r.found ? 'ok' : 'warn');
       return this.app.pieces(r.found?.pieces || null);
     }
     if (r.state === 'error') return console.warn('Camera', r.message);
     this.H = r.H;
     this.doubt = new Set(r.doubt);
-    if (this.app.position().fen !== fen) return; // intussen is er op het scherm iets veranderd
+    if (this.reading || this.app.position().busy || this.app.position().fen !== fen) return; // intussen is er op het scherm iets veranderd
+    if (['mismatch', 'same'].includes(r.state)) this.app.doubt([...this.doubt]);
     this.show(r);
   }
   show({ state, action, failed, found }) {
@@ -280,7 +305,7 @@ export class LiveCamera {
       const key = o => o.map(x => x.ucis.join()).join(' ');
       if (this.options && key(this.options) === key(action.options)) return;
       this.options = action.options;
-      this.say('Welke zet was dit? Staat hij er niet bij, doe hem dan op het bord hierboven.', 'warn');
+      this.say('Welke zet was dit? Staat hij er niet bij, doe hem dan zelf op het bord.', 'warn');
       return this.followBar();
     }
     if (state === 'searching') {
@@ -292,14 +317,14 @@ export class LiveCamera {
     if (state === 'mismatch') {
       this.options = null;
       this.setTrouble('mismatch');
-      return this.status('Ik zie het bord, maar de stukken staan anders dan in de app. Zet de stelling hier gelijk aan het echte bord.', 'warn');
+      return this.status('<b>Het echte bord staat anders dan hier.</b>', 'warn');
     }
     if (state === 'lost') return this.status('Even het bord kwijt. Houd het hele bord in beeld.');
     if (state === 'moving') return this.status(this.options ? this.said : 'Er beweegt iets op het bord…');
     if (state === 'same') {
       if (this.options) { this.options = null; this.followBar(); this.say('Ik kijk mee.'); }
       this.setTrouble(this.doubt.size ? 'mismatch' : null);
-      if (this.doubt.size) return this.status(`Op ${[...this.doubt].slice(0, 4).join(', ')} zie ik iets anders dan in de app. Klopt de stelling?`, 'warn');
+      if (this.doubt.size) return this.status(`<b>Op ${[...this.doubt].slice(0, 4).join(', ')} zie ik iets anders dan hier staat.</b> Die velden zijn geel.`, 'warn');
       return this.status(this.said);
     }
     if (!this.options) this.status('Ik zie een verandering…');

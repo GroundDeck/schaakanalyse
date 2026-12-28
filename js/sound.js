@@ -1,12 +1,20 @@
-// Schaakgeluiden: eigen houtgeluiden (zie lib/sound-synth.js), één keer berekend en daarna direct afgespeeld.
-// Per soort een paar varianten, zodat snel doorklikken niet als een machinegeweer klinkt.
+// Schaakgeluiden: echte opnames van hout op hout (data/sounds/, zie LICENTIES.md daar), met een paar varianten per
+// soort zodat snel doorklikken niet eentonig klinkt. Bij promotie, mat en oefeningen komt er een zacht toontje bij.
 import * as store from './store.js';
-import { synthSound, SOUND_KINDS } from '../lib/sound-synth.js';
+import { synthSound, TONES } from '../lib/sound-synth.js';
 
-const VARIANTS = 3;
+export const SOUND_SETS = [
+  { id: 'hout', label: 'Hout, kort' },
+  { id: 'vol', label: 'Hout, voller' },
+  { id: 'plank', label: 'Houten plank' },
+];
+const FILES = { move: 3, capture: 2, check: 1 }; // zoveel varianten per soort
+const LATE_MS = 250; // is een opname dan nog niet geladen, dan liever geen geluid dan te laat
+
 let ctx = null;
 let master = null;
-let buffers = null;
+const samples = new Map(); // set -> { move: [AudioBuffer], … } of de Promise daarvan
+const tones = new Map();
 
 function audio() {
   if (!ctx) {
@@ -21,46 +29,75 @@ function audio() {
   return ctx;
 }
 
-function bufferFor(kind) {
-  const c = audio();
-  if (!c) return null;
-  buffers ||= new Map();
-  if (!buffers.has(kind)) {
-    const list = [];
-    for (let v = 0; v < VARIANTS; v++) {
-      const data = synthSound(kind, c.sampleRate, v + 1);
-      const b = c.createBuffer(1, data.length, c.sampleRate);
-      b.copyToChannel(data, 0);
-      list.push(b);
-    }
-    buffers.set(kind, list);
+const currentSet = () => (SOUND_SETS.find(s => s.id === store.setting('soundSet')) || SOUND_SETS[0]).id;
+
+function loadSet(id) {
+  if (!samples.has(id)) {
+    const one = async name => {
+      const r = await fetch(new URL(`../data/sounds/${id}-${name}.wav`, import.meta.url));
+      if (!r.ok) throw new Error(`geluid ${name}: ${r.status}`);
+      const data = await r.arrayBuffer();
+      return new Promise((ok, no) => ctx.decodeAudioData(data, ok, no));
+    };
+    const p = Promise.all(Object.entries(FILES).map(async ([kind, n]) => [kind, await Promise.all(Array.from({ length: n }, (_, i) => one(kind + (i + 1))))]))
+      .then(list => { const set = Object.fromEntries(list); samples.set(id, set); return set; });
+    p.catch(e => { console.warn('Geluiden laden', e); samples.delete(id); });
+    samples.set(id, p);
   }
-  const list = buffers.get(kind);
-  return list[Math.floor(Math.random() * list.length)];
+  return samples.get(id);
+}
+function tone(kind) {
+  if (!tones.has(kind)) {
+    const data = synthSound(kind, ctx.sampleRate);
+    const b = ctx.createBuffer(1, data.length, ctx.sampleRate);
+    b.copyToChannel(data, 0);
+    tones.set(kind, b);
+  }
+  return tones.get(kind);
+}
+function start(buffer, delay = 0, gain = 1) {
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+  const g = ctx.createGain();
+  g.gain.value = gain;
+  src.connect(g).connect(master);
+  src.start(delay ? ctx.currentTime + delay : 0);
 }
 
-// Alle geluiden klaarzetten bij de eerste aanraking (eerder mag een browser geen geluid starten), in stukjes, zodat
-// de eerste zet niet hapert.
+// Klaarzetten bij de eerste aanraking (eerder mag een browser geen geluid starten), zodat de eerste zet niet hapert.
 function prepare() {
-  if (!soundEnabled() || !audio()) return;
-  const todo = [...SOUND_KINDS];
-  const next = () => { const k = todo.shift(); if (k) { bufferFor(k); setTimeout(next, 30); } };
-  setTimeout(next, 0);
+  if (soundEnabled() && audio()) Promise.resolve(loadSet(currentSet())).catch(() => {});
 }
 for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, prepare, { once: true, capture: true });
 
 export function soundEnabled() { return store.setting('sound') !== false; }
 
+// Welke opnames horen erbij: [soort, na zoveel seconden, sterkte]
+const HITS = {
+  move: [['move', 0, 1]], capture: [['capture', 0, 1]], check: [['check', 0, 1]],
+  castle: [['move', 0, 1], ['move', 0.13, 0.85]], promote: [['move', 0, 1]], mate: [['check', 0, 1]],
+};
+
 // kind: move | capture | castle | check | promote | mate | end | good | wrong
 export function playSound(kind) {
-  if (!soundEnabled()) return;
-  const k = SOUND_KINDS.includes(kind) ? kind : 'move';
-  const b = bufferFor(k);
-  if (!b) return;
-  const src = ctx.createBufferSource();
-  src.buffer = b;
-  src.connect(master);
-  src.start();
+  if (!soundEnabled() || !audio()) return;
+  if (TONES.includes(kind)) start(tone(kind));
+  const hits = HITS[kind] || (TONES.includes(kind) ? null : HITS.move);
+  if (!hits) return;
+  const play = set => hits.forEach(([k, at, gain]) => start(set[k][Math.floor(Math.random() * set[k].length)], at, gain));
+  const set = loadSet(currentSet());
+  if (!(set instanceof Promise)) return play(set);
+  const asked = performance.now();
+  set.then(s => { if (performance.now() - asked < LATE_MS) play(s); }, () => {});
+}
+
+// Voorbeeld in de instellingen: een zet, een zet en een slag
+export async function demoSound() {
+  if (!audio()) return;
+  const set = await loadSet(currentSet());
+  start(set.move[0]);
+  start(set.move[1], 0.45);
+  start(set.capture[0], 0.95);
 }
 
 // Welk geluid hoort bij een zet (SAN)?
