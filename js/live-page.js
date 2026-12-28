@@ -13,7 +13,7 @@ import { borrowEngines, returnEngines, poolSize } from './engine-web.js';
 import * as aa from './auto-analyse.js';
 import { info } from './glossary.js';
 import { clsIcon, ICON } from './icons.js';
-import { $, $$, h, esc as escRaw, evalWords, evClass, figHtml as esc, sanWords } from './util.js';
+import { $, $$, h, esc as escRaw, evalWords, evClass, figHtml as esc, sanWords, matDiff } from './util.js';
 import { LiveCamera } from './live-camera.js';
 import * as store from './store.js';
 import { freshGame, loadGame, saveGame, savedGames, removeGame, openSaved } from './live-store.js';
@@ -438,7 +438,7 @@ class LiveView {
       const diff = c === 'w' ? mat.w - mat.b : mat.b - mat.w;
       const acc = all ? this.rev.summary[c].accuracy : null;
       const k = this.playing && !this.setup && this.s.clock;
-      return `<div class="avatar ${c}">${c === 'w' ? 'W' : 'Z'}</div><span class="name">${escRaw(this.nameOf(c))}</span>${diff > 0 ? `<span class="matdiff">+${diff}</span>` : ''}
+      return `<div class="avatar ${c}">${c === 'w' ? 'W' : 'Z'}</div><span class="name">${escRaw(this.nameOf(c))}</span>${matDiff(diff)}
         ${acc !== null ? `<span class="rating" title="Nauwkeurigheid tot nu toe">${acc}%</span>` : ''}
         ${k ? `<span class="clock live-clock" data-clock="${c}"></span>` : turn === c && (this.setup || !this.over(this.view)) ? '<span class="clock active turn">aan zet</span>' : ''}`;
     };

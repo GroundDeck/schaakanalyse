@@ -1,6 +1,6 @@
 // Gegevens: instellingen, opgeslagen analyses (IndexedDB + optioneel de lokale server) en chess.com Public API.
 import { savedGames, mergeSaved } from './live-store.js';
-import { toRecord, plyCount } from '../lib/chesscom.js';
+import { toRecord, plyCount, ratingChanges } from '../lib/chesscom.js';
 import { refreshedReview, REVIEW_VERSION } from '../lib/analyse-game.js';
 
 export const IS_EXTENSION = typeof chrome !== 'undefined' && !!chrome.runtime?.id;
@@ -348,6 +348,34 @@ export async function cachedRecentGames(user, months = 1) {
   if (!perMonth.length && arch.archives.length > months) perMonth = [await cacheGet(arch.archives.at(-months - 1))].filter(Boolean);
   if (!perMonth.length) return null;
   return recordsOf(perMonth.map(m => m.games), user);
+}
+
+// Ratingverschil per partij (Map id -> verschil) voor deze partijen van één speler. Leest de maandarchieven van nieuw naar
+// oud, tot ook van de oudste partij de vorige in hetzelfde tempo gevonden is (hoogstens een half jaar verder terug).
+export async function ratingChangesFor(user, games) {
+  const rated = games.filter(g => g.source === 'chess.com' && g.rated && g.playerColor);
+  if (!user || !rated.length) return new Map();
+  const monthOf = t => new Date(t * 1000).toISOString().slice(0, 7).replace('-', '/');
+  const times = rated.map(g => g.endTime);
+  const newest = Math.max(...times);
+  // een dag marge: rond de maandwisseling kan een partij in het archief van de maand ernaast staan
+  const from = monthOf(newest + 86400);
+  const to = monthOf(Math.min(...times) - 86400);
+  const fresh = Date.now() / 1000 - newest < 3600; // net gespeeld: niet de oude lijst van de doorgeefserver
+  const list = [...(await archives(user, 45000, fresh))].reverse().filter(url => url.slice(-7) <= from);
+  // per tempo de oudste partij die we willen weten; daarvóór moet er nog een gevonden worden
+  const need = new Map();
+  for (const g of rated) need.set(g.timeClass, Math.min(g.endTime, need.get(g.timeClass) ?? Infinity));
+  const perMonth = [];
+  let extra = 0;
+  for (const url of list) {
+    if (url.slice(-7) < to && ++extra > 6) break;
+    const games = await monthGames(url, 45000, fresh);
+    perMonth.push(games);
+    for (const g of games) if (g.rated && g.rules === 'chess' && g.end_time < need.get(g.time_class)) need.delete(g.time_class);
+    if (!need.size) break;
+  }
+  return ratingChanges(recordsOf(perMonth, user));
 }
 
 // Zoek een afgelopen partij op ID in de openbare archieven van de spelers.

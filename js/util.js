@@ -89,6 +89,11 @@ const PIECE_NL = { k: 'koning', q: 'dame', r: 'toren', b: 'loper', n: 'paard', p
 export function pieceIcons(html) {
   return String(html ?? '').replace(/[♔-♟]/g, c => { const p = PIECE_OF[c]; return `<svg class="pc" role="img" aria-label="${PIECE_NL[p]}"><use href="#pc-${p}"/></svg>`; });
 }
+// Zoveel punten aan stukken meer op het bord. Met een pion erbij, zodat het niet op een ratingverschil lijkt.
+export const matDiff = diff => (diff > 0 ? `<span class="matdiff" title="${diff} ${diff === 1 ? 'punt' : 'punten'} aan stukken meer op het bord">${pieceIcons('♙')}+${diff}</span>` : '');
+// Ratingverschil door een partij: +8, −7 of ±0 (leeg als het onbekend is)
+export const rateDiff = d => (Number.isFinite(d) ? `<b class="rdiff ${d > 0 ? 'up' : d < 0 ? 'down' : ''}" title="Verschil in rating door deze partij">${d > 0 ? '+' : d < 0 ? '−' : '±'}${Math.abs(d)}</b>` : '');
+
 export const figHtml = s => pieceIcons(esc(figText(s)));
 
 // Een zet in gewone woorden: "Nxe4+" -> "Paard slaat op e4, schaak"
