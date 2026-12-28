@@ -5,6 +5,8 @@
 | stockfish-19-lite-single.js/.wasm | npm `stockfish` (nmrugg/stockfish.js) | 19.0.1 | GPL-3.0 |
 | chess.js | npm `chess.js` | 1.4.0 | BSD-2-Clause |
 | chessground.js + css | npm `@lichess-org/chessground` | 10.5.0 | GPL-3.0 |
+| inter.woff2 (lettertype Inter, latin) | npm `@fontsource-variable/inter` | 6.0.1 | OFL-1.1 (inter-LICENSE.txt) |
+| ../css/pieces-eigen.css + ../js/piece-icons.js | zelf getekend (scripts/stukken.mjs) | - | GPL-3.0, net als de app |
 | ../css/pieces.css: modern | cburnett (Colin M.L. Burnett), kleuren/randen aangepast | - | GPL-2.0+ |
 | ../css/pieces.css: merida | Armando Hernandez Marroquin, via lichess-org/lila | - | GPL-2.0+ |
 | ../css/pieces.css: chessnut | github.com/LexLuengas/chessnut-pieces, via lichess-org/lila | - | Apache-2.0 |

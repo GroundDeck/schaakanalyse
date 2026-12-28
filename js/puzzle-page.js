@@ -1,7 +1,7 @@
 // Puzzels op je eigen niveau: per thema of door elkaar, en een snelle ronde op tijd.
 import { Chess } from '../vendor/chess.js';
 import * as store from './store.js';
-import { $, $$, h, esc as escRaw, figText } from './util.js';
+import { $, $$, h, esc as escRaw, figHtml as esc, pieceIcons } from './util.js';
 import { ICON } from './icons.js';
 import { THEMES, mainTheme, readPuzzles, startRating, nextRating, pickPuzzle, roundRating } from '../lib/puzzles.js';
 import { explainCandidate } from '../lib/explain-move.js';
@@ -10,7 +10,6 @@ import { BoardSession } from './board-session.js';
 import { uciMove, arrow } from './board-ui.js';
 import { playSound, playMove } from './sound.js';
 
-const esc = s => escRaw(figText(s));
 const COLOR_NL = { w: 'Wit', b: 'Zwart' };
 const LIVES = 3;
 const ROUNDS = [3, 5]; // minuten
@@ -58,7 +57,7 @@ function renderChoice(root, list, prog) {
   const card = (id, t) => {
     const [ok, all] = prog.themes[id] || [0, 0];
     return `<a class="mod-card pz-card" href="#/training/puzzels/${id}">
-      <div class="mod-top"><div class="mod-icon ${t.icon.length > 1 ? 'small' : ''}">${t.icon}</div><div><div class="mod-title">${t.title}</div>
+      <div class="mod-top"><div class="mod-icon ${t.icon.length > 1 ? 'small' : ''}">${pieceIcons(t.icon)}</div><div><div class="mod-title">${t.title}</div>
       <div class="mod-sub">${all ? `${ok} van ${all} in één keer goed` : 'Nog niet geoefend'}</div></div></div></a>`;
   };
   root.innerHTML = `<div class="home training">

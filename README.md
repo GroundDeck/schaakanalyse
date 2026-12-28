@@ -2,6 +2,7 @@
 
 Analyse van je **afgelopen** chess.com-partijen, zoals Game Review, maar gratis en met uitleg voor beginners in gewone taal (Nederlands).
 
+- **Je partijen als kaarten** met de eindstelling en de uitslag als icoon. Op een breed scherm zie je ernaast meteen het verloop en de belangrijke momenten.
 - **Analyse per zet:** Stockfish 19 (lite, WASM) draait in je eigen browser. Elke zet krijgt een beoordeling (Briljant … Blunder) met uitleg, voor jou én voor je tegenstander.
 - **Uitleg die laat zien waarom:** per zet lees je wat de zet doet (penning, vork, centrum, dekken, dreiging …), waarom hij goed of slecht is en waarom een andere zet beter was. Pijlen en gekleurde velden wijzen het aan, en met **Laat zien** speelt het bord het vervolg af.
 - **Op je telefoon:** de uitspraak staat boven het bord, met de zetten als schuifstrook en grote knoppen voor terug en verder eronder, zodat alles tegelijk in beeld past.
@@ -17,11 +18,11 @@ Analyse van je **afgelopen** chess.com-partijen, zoals Game Review, maar gratis 
 - **Automatisch analyseren:** staat de app open, dan worden nieuwe afgelopen partijen vanzelf geanalyseerd. Met **Alle X analyseren** werk je je recente partijen in één keer bij. Per partij: **Opnieuw analyseren** of je kant wijzigen.
 - **Training:** basisoefeningen met zo min mogelijk stukken (mat in 1, trapjesmat, mat met dame/toren, pion naar de overkant, een stuk voor afmaken, remise houden, twee lopers, dame tegen pion en torenstellingen) en oefeningen uit je eigen partijen (mat zien, gratis stukken, blundercheck, gewonnen stelling afmaken). De app wijst aan wat je het meest helpt.
 - **Openingen** met je eigen resultaten: per zet je score, je openingen per familie en fouten die je vaker maakt.
-- **Voor beginners:** zetten met icoon én letter (♘Nf3), uitleg in gewone woorden als je over een zet beweegt, ⓘ-knopjes en een pagina **Uitleg** (wat betekent +1,5, wat is nauwkeurigheid …).
+- **Voor beginners:** elke zet met een eigen icoontje van het stuk, ook pionzetten (of met letter, zie Instellingen), uitleg in gewone woorden als je over een zet beweegt, ⓘ-knopjes en een pagina **Uitleg** (wat betekent +1,5, wat is nauwkeurigheid …).
 - **Puzzels:** bijna 7000 puzzels uit de open database van Lichess, op jouw niveau, per thema (vork, penning, mat …) of als snelle ronde op tijd. Je puzzelrating groeit mee.
 - **Speel met de coach:** een partij tegen de computer met uitleg bij elke zet. Gaat het mis, dan houdt de coach je tegen, laat hij zien waarom en kun je je zet terugnemen.
 - **Zo dicht mogelijk bij chess.com:** dezelfde soorten zetten (ook **Lastig** ⁉), en net als bij chess.com hangt de beoordeling af van je rating: voor beginners zijn Geweldig en Briljant ruimer, en een Blunder telt alleen als je materiaal verliest of mat toestaat.
-- **Bord zoals je gewend bent:** kies je bordkleur (groen, bruin, blauw …) en stukken (o.a. *Modern*, zacht met dikke rand). Paardenpijlen lopen als een L, oranje pijlen laten tactiek zien (vork, aftrekschaak, penning), en Briljante/Geweldige/Lastige zetten krijgen een korte animatie. Met **Overzicht** (of de toets O) ga je terug naar de belangrijke momenten.
+- **Bord zoals je gewend bent:** kies je bordkleur (groen, bruin, blauw …) en stukken (standaard onze eigen set *Helder*). Paardenpijlen lopen als een L, oranje pijlen laten tactiek zien (vork, aftrekschaak, penning), en Briljante/Geweldige/Lastige zetten krijgen een korte animatie. Met **Overzicht** (of de toets O) ga je terug naar de belangrijke momenten.
 - Eigen houtgeluiden bij zetten.
 
 **Waar draait de engine?** In je eigen browser, op je eigen computer (WebAssembly in Web Workers). GitHub levert alleen de bestanden; er gaat geen partij of zet naar een server. Hoe sneller je computer, hoe sneller de analyse.
@@ -37,7 +38,7 @@ Analyse van je **afgelopen** chess.com-partijen, zoals Game Review, maar gratis 
    3. Klik **Uitgepakte extensie laden** en kies de uitgepakte map.
    4. Klaar. De hulpextensie opent alleen de online app, dus hij hoeft bijna nooit opnieuw. Komt er toch een nieuwe, dan staat dat bij de release.
 
-Je analyses en voortgang staan in je eigen browser. Ander apparaat of andere browser? Gebruik op de startpagina **Back-up maken** en daar **Back-up terugzetten**.
+Je analyses en voortgang staan in je eigen browser. Ander apparaat of andere browser? Gebruik bij **Instellingen** de knop **Back-up maken** en daar **Back-up terugzetten**.
 
 ## Fair play
 
@@ -67,6 +68,7 @@ Zips lokaal maken: `powershell -File scripts/pack.ps1` → `dist/`.
 | `extension/` | Hulpextensie (opent de online app) + het contentscript voor chess.com |
 | `ext/` | Achtergrondscript van de volledige extensie |
 | `vendor/` | Stockfish 19 lite, chess.js, chessground (zie `vendor/LICENTIES.md`) |
+| `scripts/stukken.mjs` | Tekent de eigen stukkenset en de stukicoontjes voor in de tekst |
 | `data/` | Openingsnamen (lichess, CC0) |
 
 ## Licentie

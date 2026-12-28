@@ -15,16 +15,15 @@ import * as aa from './auto-analyse.js';
 import { gameRating, skillGrades, baseline, SKILLS, SKILL_NL } from '../lib/skills.js';
 import { info } from './glossary.js';
 import { BOT_LEVELS, levelById, levelForRating, pickBotMove } from '../lib/bot.js';
-import { clsIcon, CLS_HELP, ICON } from './icons.js';
-import { $, $$, h, esc as escRaw, fmtClock, evalWords, evClass, figText, sanWords } from './util.js';
+import { clsIcon, CLS_HELP, ICON, resultIcon } from './icons.js';
+import { $, $$, h, esc as escRaw, fmtClock, evalWords, evClass, figHtml as esc, sanWords } from './util.js';
 import * as store from './store.js';
 import { gameOfReview } from './live-store.js';
 import { createEngine, borrowEngines, returnEngines, poolSize, LiveAnalyser } from './engine-web.js';
 import { playSound, playMove, soundEnabled } from './sound.js';
 import { PRACTICE_EVENT, openPractice, playOverText } from './practice.js';
-import { PREVIEW_BLUE, BRUSHES, markSquares, EVALBAR_HTML, uciMove, arrow, squarePos, clsBadge, paintEvalBar, gameOverText, hexA } from './board-ui.js';
+import { PREVIEW_BLUE, BRUSHES, markSquares, EVALBAR_HTML, uciMove, arrow, squarePos, clsBadge, paintEvalBar, gameOverText, hexA, graphSvg } from './board-ui.js';
 
-const esc = s => escRaw(figText(s));
 const CELEBRATE_MS = 1900; // duur van de animatie bij Briljant/Geweldig/Lastig (gelijk aan css/app.css)
 const PER_POSITION_MS = 2500; // tijdslimiet per stelling bij een volledige partij-analyse
 const PHONE = matchMedia('(max-width: 600px)'); // gelijk aan de telefoonregels in css/app.css
@@ -53,7 +52,7 @@ export async function renderReview(root, id, params, opts = {}) {
   activeView = null;
   root.innerHTML = '';
   const shell = h(`<div class="review"><div class="board-col"><div class="player-bar"></div><div class="board-wrap"><div class="evalbar"><div class="fill" style="height:50%"></div></div><div class="board-holder"><div class="cg-wrap" id="board"></div></div></div><div class="player-bar"></div></div>
-    <aside class="panel"><div class="panel-head">${ICON.star} Partij-analyse</div>${liveBack(id)}<div class="panel-body" id="pbody"><div class="big-msg"><h2>Partij laden…</h2></div></div></aside></div>`);
+    <aside class="panel"><div class="panel-head">Partij-analyse</div>${liveBack(id)}<div class="panel-body" id="pbody"><div class="big-msg"><h2>Partij laden…</h2></div></div></aside></div>`);
   root.append(shell);
   Chessground($('#board'), { viewOnly: true, coordinates: true });
   const body = $('#pbody');
@@ -103,7 +102,7 @@ export async function renderReview(root, id, params, opts = {}) {
       release();
       body.innerHTML = `<div class="big-msg"><h2>Partij niet gevonden</h2><p>Deze partij staat (nog) niet in de openbare archieven van chess.com.</p>
         <p class="muted">Is de partij nog bezig? Analyse werkt alleen voor afgelopen partijen: hulp van een engine tijdens een partij is valsspelen. Net afgelopen? Probeer het over een minuutje opnieuw.</p>
-        <p><a class="btn" href="#/">Naar mijn partijen</a></p></div>`;
+        <p><a class="btn btn-green" href="#/">Naar mijn partijen</a></p></div>`;
       return;
     }
     const practice = rec.pgn.includes(PRACTICE_EVENT);
@@ -218,35 +217,31 @@ class ReviewView {
           <div class="strip" id="strip" aria-label="Zetten"></div>
         </div>
         <aside class="panel">
-          <div class="panel-head"><button class="head-btn left back-btn hidden" id="to-summary" title="Terug naar het overzicht met de belangrijke momenten (O)">${ICON.back}<span>Overzicht</span></button>${ICON.star} Partij-analyse<button class="head-btn" id="snd" title="Geluid aan/uit">${soundEnabled() ? ICON.sound : ICON.mute}</button></div>
           ${liveBack(this.a.id)}
-          <div class="panel-body" id="pbody"></div>
-          <div class="panel-dock hidden" id="pdock"></div>
+          <div class="a-top" id="ptop"></div>
+          <div class="a-mid">
+            <div class="a-card panel-body" id="pbody"></div>
+            <div class="a-card a-side" id="pside"></div>
+          </div>
+          <div class="panel-dock" id="pdock"></div>
           <div class="m-tools">
             <button class="btn btn-small" data-nav="first">${ICON.first} Begin</button>
             <button class="btn btn-small" data-nav="last">${ICON.last} Einde</button>
             <button class="btn btn-small" data-nav="flip">${ICON.flip} Draai bord</button>
-            <button class="btn btn-small" id="snd-m" aria-label="Geluid aan/uit">${soundEnabled() ? ICON.sound : ICON.mute}</button>
+            <button class="btn btn-small" data-snd aria-label="Geluid aan/uit">${soundEnabled() ? ICON.sound : ICON.mute}</button>
           </div>
           <div class="m-bar" id="mbar"></div>
-          <div class="panel-nav">
-            <button class="btn" data-nav="first" title="Begin (Home)">${ICON.first}</button>
-            <button class="btn" data-nav="prev" title="Vorige (←)">${ICON.prev}</button>
-            <button class="btn" data-nav="next" title="Volgende (→)">${ICON.next}</button>
-            <button class="btn" data-nav="last" title="Einde (End)">${ICON.last}</button>
-            <button class="btn" data-nav="flip" title="Bord draaien (F)">${ICON.flip}</button>
-          </div>
+          <div class="panel-nav" id="pnav"></div>
         </aside>
       </div>`;
-    $$('.panel-nav [data-nav], .m-tools [data-nav]', this.root).forEach(b => b.addEventListener('click', () => this.nav(b.dataset.nav)));
-    $('#to-summary', this.root).addEventListener('click', () => this.nav('summary'));
-    const sndButtons = $$('#snd, #snd-m', this.root);
-    sndButtons.forEach(b => b.addEventListener('click', () => {
+    $$('.m-tools [data-nav]', this.root).forEach(b => b.addEventListener('click', () => this.nav(b.dataset.nav)));
+    this.root.firstElementChild.addEventListener('click', e => {
+      if (!e.target.closest('[data-snd]')) return;
       const on = !soundEnabled();
       store.setSetting('sound', on);
-      for (const x of sndButtons) x.innerHTML = on ? ICON.sound : ICON.mute;
+      for (const x of $$('[data-snd]', this.root)) x.innerHTML = on ? ICON.sound : ICON.mute;
       if (on) playSound('move');
-    }));
+    });
     this.buildStrip();
     // klikbare zetten in de uitleg: één keer luisteren op het hele paneel (en op de uitspraak boven het bord)
     this.listenLinks($('.panel', this.root));
@@ -546,7 +541,7 @@ class ReviewView {
       if (this.play) {
         const mine = c === this.play.userColor;
         const name = mine ? (store.setting('user') || 'Jij') : `Computer (${this.play.level.label})`;
-        return `<div class="avatar ${c}">${mine ? escRaw(name.slice(0, 2).toUpperCase()) : ICON.bot}</div><span class="name">${escRaw(name)}</span>${mine ? '<span class="rating">(jij)</span>' : ''}${md}
+        return `<div class="avatar ${mine ? c : 'bot'}">${mine ? escRaw(name.slice(0, 2).toUpperCase()) : ICON.bot}</div><span class="name">${escRaw(name)}</span>${mine ? '<span class="rating">(jij)</span>' : ''}${md}
           ${turn === c && !this.play.over ? `<span class="clock active turn">${mine ? 'aan zet' : this.play.thinking ? 'denkt…' : 'aan zet'}</span>` : ''}`;
       }
       const p = c === 'w' ? this.a.white : this.a.black;
@@ -731,9 +726,10 @@ class ReviewView {
     if (top > 0 || board.top < -board.height * 0.15) window.scrollTo(0, window.scrollY + top);
   }
 
-  // De uitleg: op een telefoon in het vaste vak boven het bord, anders bovenaan het paneel
+  // De uitleg: op een telefoon in het vaste vak boven het bord, anders in de kaart bovenaan het paneel
   say(body, coach) {
-    if (!this.phone || this.mode === 'summary') return void body.append(coach);
+    if (!this.phone) return void $('#ptop', this.root).append(coach);
+    if (this.mode === 'summary') return void body.append(coach);
     const box = $('#verdict', this.root);
     box.append(coach);
     const txt = $('.txt', coach);
@@ -759,10 +755,9 @@ class ReviewView {
 
   buildStrip() {
     const el = $('#strip', this.root);
-    const show = ['book', ...SPECIAL, ...BAD];
     this.review.moves.forEach((m, i) => {
       if (m.color === 'w' || i === 0) el.append(h(`<span class="no">${m.moveNo}${m.color === 'w' ? '.' : '...'}</span>`));
-      const b = h(`<button class="mv" data-ply="${m.ply}" title="${escRaw(`${sanWords(m.san)} (${CLS[m.cls].label})`)}">${show.includes(m.cls) ? clsIcon(m.cls, 17) : ''}${esc(m.san)}</button>`);
+      const b = h(`<button class="mv" data-ply="${m.ply}" title="${escRaw(`${sanWords(m.san)} (${CLS[m.cls].label})`)}">${clsIcon(m.cls, 17)}<span>${esc(m.san)}</span></button>`);
       b.addEventListener('click', () => this.goTo(m.ply));
       el.append(b);
     });
@@ -810,7 +805,8 @@ class ReviewView {
       if (more) next('Verder', () => this.nav('next'));
       else next('Naar partij', toGame);
     } else if (this.mode === 'summary') {
-      next(this.ply > 0 ? 'Verder met review' : 'Start review', () => this.resumeReview());
+      small(ICON.list, 'Partijen', () => { location.hash = '#/'; });
+      next(this.ply > 0 ? 'Verder met de analyse' : 'Start de analyse', () => this.resumeReview());
     } else {
       const m = this.curMove();
       small(ICON.overview, 'Overzicht', () => this.nav('summary'));
@@ -822,6 +818,50 @@ class ReviewView {
     }
   }
 
+  // Terug en verder onderin het paneel (computer en tablet): altijd op dezelfde plek, de tekst zegt wat er gebeurt
+  renderNav() {
+    const nav = $('#pnav', this.root);
+    const toGame = () => { this.explore = null; this.retry = null; this.liveEval = null; this.update(); };
+    let prev = () => this.nav('prev');
+    let next = () => this.nav('next');
+    let label = 'Volgende zet';
+    let off = this.ply <= 0;
+    let grey = false;
+    let nextOff = false;
+    if (this.play) {
+      const p = this.play;
+      off = !p.chess.history().length;
+      prev = () => this.undoPlay();
+      if (p.over && p.chess.history().length >= 2) { label = 'Analyseer deze partij'; next = () => this.analysePlay(); }
+      else { label = 'Terug naar de partij'; next = () => this.stopPlay(); grey = true; }
+    } else if (this.retry) {
+      off = false;
+      prev = toGame;
+      label = this.retry.solved || this.retry.showSolution ? 'Volgende zet' : 'Overslaan';
+      nextOff = this.ply >= this.n;
+    } else if (this.explore) {
+      const pos = this.linePos();
+      off = false;
+      prev = () => this.undoExplore();
+      if (pos !== null && pos < this.explore.line.ucis.length) label = 'Volgende zet van de variant';
+      else { label = 'Terug naar de partij'; next = toGame; }
+    } else if (this.mode === 'summary') {
+      off = true;
+      label = this.ply > 0 ? `Verder bij zet ${this.review.moves[this.ply - 1].moveNo}` : 'Start de analyse';
+      next = () => this.resumeReview();
+    } else if (this.ply >= this.n) {
+      label = 'Naar het overzicht';
+      next = () => this.nav('summary');
+    }
+    const title = this.play ? 'Zet terug' : 'Vorige zet (←)';
+    nav.replaceChildren(
+      h(`<button class="btn nav-prev" title="${title}" aria-label="${title}" ${off ? 'disabled' : ''}>${ICON.prev}</button>`),
+      h(`<button class="btn nav-next ${grey ? '' : 'btn-green'}" ${nextOff ? 'disabled' : ''}>${label} ${ICON.next}</button>`),
+    );
+    nav.firstChild.addEventListener('click', prev);
+    nav.lastChild.addEventListener('click', next);
+  }
+
   resumeReview() {
     this.mode = 'review';
     this.goTo(this.ply > 0 ? this.ply : 1);
@@ -831,10 +871,15 @@ class ReviewView {
   renderPanel() {
     const body = $('#pbody', this.root);
     body.innerHTML = '';
+    const side = $('#pside', this.root);
+    side.innerHTML = '';
+    $('#ptop', this.root).innerHTML = '';
+    $('.analysis', this.root).dataset.mode = this.play ? 'play' : this.retry ? 'retry' : this.explore ? 'explore' : this.mode;
     const verdict = $('#verdict', this.root);
     verdict.innerHTML = '';
     verdict.classList.toggle('hidden', this.mode === 'summary');
     this.renderBar();
+    this.renderNav();
     this.links = [];
     this.hoverLink = null;
     if (this.play) this.renderPlay(body);
@@ -842,25 +887,45 @@ class ReviewView {
     else if (this.explore) this.renderExplore(body);
     else if (this.mode === 'summary') this.renderSummary(body);
     else this.renderReviewMode(body);
-    $('#to-summary', this.root).classList.toggle('hidden', this.mode === 'summary' || !!this.play);
     body.scrollTop = 0;
     this.renderDock();
     this.paintStrip();
   }
 
-  // Grafiek + zettenlijst staan in een vaste strook onderaan: ze verspringen niet als de inhoud erboven verandert.
+  // Vaste delen: de zettenlijst rechts, en onderin de grafiek met een rij knoppen. Ze verspringen niet per zet.
   renderDock() {
     const dock = $('#pdock', this.root);
-    const show = this.mode !== 'summary' && !this.play;
-    dock.classList.toggle('hidden', !show);
+    const side = $('#pside', this.root);
+    const summary = this.mode === 'summary' && !this.play;
     dock.innerHTML = '';
-    if (!show) return;
-    const list = this.moveList();
-    const gw = dock.clientWidth - 28;
-    const gh = Math.max(56, Math.min(120, window.innerHeight * 0.1));
-    dock.append(this.graph(gh, gw), list);
-    const cur = $('.cur', list);
-    if (cur) list.scrollTop = Math.max(0, cur.offsetTop - list.clientHeight / 2 + cur.offsetHeight / 2);
+    dock.classList.toggle('hidden', !!this.play || (summary && this.phone));
+    if (!summary && !this.play && !this.phone) {
+      const list = this.moveList();
+      const head = h(`<div class="a-head"><h3>Zetten</h3>
+        <button class="icon-only" data-go="first" title="Naar het begin (Home)" aria-label="Naar het begin">${ICON.first}</button>
+        <button class="icon-only" data-go="last" title="Naar het einde (End)" aria-label="Naar het einde">${ICON.last}</button>
+        <button class="icon-only" data-snd title="Geluid aan/uit" aria-label="Geluid aan/uit">${soundEnabled() ? ICON.sound : ICON.mute}</button></div>`);
+      $$('[data-go]', head).forEach(b => b.addEventListener('click', () => this.nav(b.dataset.go)));
+      side.append(head, list);
+      const cur = $('.cur', list);
+      if (cur) list.scrollTop = Math.max(0, cur.offsetTop - list.clientHeight / 2 + cur.offsetHeight / 2);
+    }
+    if (dock.classList.contains('hidden')) return;
+    const pad = parseFloat(getComputedStyle(dock).paddingLeft) * 2;
+    dock.append(this.graph(Math.max(56, Math.min(96, window.innerHeight * 0.085)), dock.clientWidth - pad));
+    if (this.phone) return;
+    const tools = h('<div class="a-tools"></div>');
+    if (!summary) {
+      const over = h(`<button class="btn" title="Overzicht van de partij (O)">${ICON.overview} Overzicht</button>`);
+      over.addEventListener('click', () => this.nav('summary'));
+      tools.append(over);
+    }
+    const play = this.playButton(summary ? fenAt(this.game, this.ply) : this.currentFen());
+    if (play) tools.append(play);
+    const flip = h(`<button class="btn icon-btn" title="Draai bord (F)" aria-label="Draai bord">${ICON.flip}</button>`);
+    flip.addEventListener('click', () => this.nav('flip'));
+    tools.append(flip);
+    dock.append(tools);
   }
 
   coach(inner) {
@@ -888,18 +953,25 @@ class ReviewView {
     return parts.join(' ');
   }
 
+  summaryTitle() {
+    const other = this.a.opponent ? escRaw(this.a.opponent) : '';
+    const t = { win: 'Gewonnen', loss: 'Verloren', draw: 'Remise' }[this.a.outcome];
+    if (!t) return `${this.playerName('w')} tegen ${this.playerName('b')}`;
+    return other ? `${t} ${this.a.outcome === 'draw' ? 'tegen' : 'van'} ${other}` : t;
+  }
+
   renderSummary(body) {
     const r = this.review;
     const sw = r.summary.w;
     const sb = r.summary.b;
     if (this.notice) body.append(h(`<div class="notice">${this.notice}</div>`));
-    body.append(this.coach(`<div>${this.summaryText()}</div>`));
+    this.say(body, this.coach(`${this.phone ? '' : `<div class="head">${this.a.outcome ? resultIcon(this.a.outcome) : ''}<span class="ttl">${this.summaryTitle()}</span></div>`}<div>${this.summaryText()}</div>`));
     if (this.a.playerColor) body.append(this.takeaways());
-    body.append(this.graph(Math.max(90, Math.min(130, window.innerHeight * 0.11)), body.clientWidth - 28));
+    if (this.phone) body.append(this.graph(Math.max(90, Math.min(130, window.innerHeight * 0.11)), body.clientWidth - 28));
     const rows = CLS_ORDER.map(k => {
       const a = sw.counts[k] || 0;
       const b = sb.counts[k] || 0;
-      return `<tr class="cls-row ${a + b === 0 ? 'zero' : 'can-open'}" ${a + b ? `data-cls="${k}"` : ''} title="${esc(CLS_HELP[k])}"><td class="label" style="color:${CLS[k].color}">${a + b ? `<button type="button" aria-expanded="false">${CLS[k].label}${ICON.back}</button>` : CLS[k].label}</td><td class="cnt" style="color:${a ? CLS[k].color : ''}">${a}</td><td class="ic">${clsIcon(k, 22)}</td><td class="cnt" style="color:${b ? CLS[k].color : ''}">${b}</td></tr>`;
+      return `<tr class="cls-row ${a + b === 0 ? 'zero' : 'can-open'}" ${a + b ? `data-cls="${k}"` : ''} title="${escRaw(CLS_HELP[k])}"><td class="label" style="color:${CLS[k].color}">${a + b ? `<button type="button" aria-expanded="false">${CLS[k].label}${ICON.back}</button>` : CLS[k].label}</td><td class="cnt" style="color:${a ? CLS[k].color : ''}">${a}</td><td class="ic">${clsIcon(k, 22)}</td><td class="cnt" style="color:${b ? CLS[k].color : ''}">${b}</td></tr>`;
     }).join('');
     const table = h(`<table class="acc-table">
       <tr><td class="label">Spelers</td><td class="pname">${this.playerName('w')}</td><td></td><td class="pname">${this.playerName('b')}</td></tr>
@@ -914,17 +986,13 @@ class ReviewView {
     </table>`);
     this.paintSkills(table);
     $$('[data-cls]', table).forEach(row => row.addEventListener('click', () => this.toggleClass(table, row.dataset.cls)));
-    body.append(table);
+    (this.phone ? body : $('#pside', this.root)).append(table); // naast elkaar als er plek is
     if (this.openCls) { // terug uit een zet: de lijst staat nog open
       const cls = this.openCls;
       this.openCls = null;
       this.toggleClass(table, cls);
     }
-    if (r.opening) body.append(h(`<div class="muted">Opening: <b style="color:#fff">${esc(r.opening.name)}</b> (${esc(r.opening.eco)})</div>`));
-    const resume = this.ply > 0;
-    const start = h(`<button class="btn btn-green m-dup">${ICON.star} ${resume ? `Verder met review (zet ${this.review.moves[this.ply - 1].moveNo})` : 'Start review'}</button>`);
-    start.addEventListener('click', () => this.resumeReview());
-    body.append(start);
+    if (r.opening) body.append(h(`<div class="muted">Opening: <b style="color:var(--text)">${esc(r.opening.name)}</b> (${esc(r.opening.eco)})</div>`));
     // belangrijke momenten
     const pc = this.a.playerColor;
     const key = r.moves.filter(m => (!pc || m.color === pc) && ['blunder', 'mistake', 'miss', ...SPECIAL].includes(m.cls));
@@ -1026,7 +1094,7 @@ class ReviewView {
     const box = h(`<details class="help game-tools"><summary>Klopt er iets niet? Opnieuw analyseren of je kant wijzigen</summary>
       <div class="gt-row"><label>Jij was in deze partij <select>${opt('w', `${escRaw(a.white?.name || 'Wit')} (wit)`)}${opt('b', `${escRaw(a.black?.name || 'Zwart')} (zwart)`)}${opt('', 'geen van beiden')}</select></label></div>
       <div class="gt-row"><button class="btn btn-small" data-act="re">${ICON.retry} Opnieuw analyseren</button>
-        <span class="muted small">Geanalyseerd ${a.analysedAt ? new Date(a.analysedAt).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' }) : ''}${a.engine?.depth ? ` op diepte ${a.engine.depth}` : ''}. Opnieuw gebeurt op diepte ${store.setting('depth')} (instelling op de startpagina).</span></div>
+        <span class="muted small">Geanalyseerd ${a.analysedAt ? new Date(a.analysedAt).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' }) : ''}${a.engine?.depth ? ` op diepte ${a.engine.depth}` : ''}. Opnieuw gebeurt op diepte ${store.setting('depth')} (zie Instellingen).</span></div>
     </details>`);
     $('select', box).addEventListener('change', async e => {
       const pc = e.target.value || null;
@@ -1049,7 +1117,7 @@ class ReviewView {
   playButton(fen) {
     const c = new Chess(fen);
     if (c.isGameOver()) return null;
-    const b = h(`<button class="btn btn-play">${ICON.bot} Speel vanaf hier tegen de computer</button>`);
+    const b = h(`<button class="btn btn-play">${ICON.bot} Speel vanaf hier tegen computer</button>`);
     b.addEventListener('click', () => this.startPlay(fen));
     return b;
   }
@@ -1083,45 +1151,48 @@ class ReviewView {
       $('[data-retry]', coach)?.addEventListener('click', () => this.startRetry());
       $('.play-line:not([data-retry])', coach)?.addEventListener('click', () => this.startExplore(fenAt(this.game, this.ply - 1), bestPv[0], bestPv.slice(0, 7)));
       this.say(body, coach);
-      const actions = h('<div class="coach-actions"></div>');
-      const tog = h(`<button class="btn btn-small m-dup" title="Pijl, beste zet in de uitleg en de lijst met goede zetten">${hide ? ICON.eye : ICON.bulb} ${hide ? 'Toon' : 'Verberg'} beste zet</button>`);
-      tog.addEventListener('click', () => this.setShowBest(!this.showBest));
-      actions.append(tog);
-      if (m.show.line.length > 1) {
-        const show = h(`<button class="btn btn-small m-dup" title="Speel af wat er na deze zet gebeurt">${ICON.next} Laat zien</button>`);
-        show.addEventListener('click', () => this.playLine(m.show.line));
-        actions.append(show);
-      }
-      if (BAD.includes(m.cls)) {
-        const b = h(`<button class="btn btn-small">${ICON.retry} Probeer opnieuw</button>`);
-        b.addEventListener('click', () => this.startRetry());
-        actions.append(b);
-      }
-      const nx = h(`<button class="btn btn-small btn-green m-dup" style="font-size:14px;padding:8px 12px">Volgende ${ICON.next}</button>`);
-      nx.addEventListener('click', () => this.nav('next'));
-      actions.append(nx);
-      body.append(actions);
     }
-    const play = this.playButton(fenAt(this.game, this.ply));
-    if (play) body.append(play);
+    const actions = this.reviewActions(m);
+    if (this.phone) {
+      if (actions) body.append(actions);
+      const play = this.playButton(fenAt(this.game, this.ply));
+      if (play) body.append(play);
+    }
     // goede zetten in de stelling vóór deze zet
     const idx = m ? this.ply - 1 : 0;
     const fen = fenAt(this.game, idx);
     const mover = fen.split(' ')[1];
     const title = m ? `Goede zetten voor ${mover === 'w' ? 'wit' : 'zwart'} op zet ${m.moveNo}` : 'Goede eerste zetten';
-    body.append(h(`<div class="section-title">${title}</div>`));
+    body.append(this.phone ? h(`<div class="section-title">${title}</div>`) : h(`<div class="a-head"><h3 title="${title}">Goede zetten hier</h3></div>`));
     if (hide) {
       const box = h('<div class="cands-hidden"><span>Verborgen, zodat je eerst zelf kunt zoeken. Tip: speel je idee gewoon op het bord.</span></div>');
       const b = h(`<button class="btn btn-small">${ICON.eye} Toon goede zetten</button>`);
       b.addEventListener('click', () => this.setShowBest(true));
       box.append(b);
       body.append(box);
-      return;
+    } else {
+      const cands = h('<div class="cands"></div>');
+      body.append(cands);
+      this.fillCandidates(cands, fen, this.a.positions[idx]?.lines || [], m ? m.uci : null, m);
     }
-    body.append(h('<div class="cand-hint">Beweeg over een zet: het bord laat zien hoe het er dan uit zou zien. Klik om vanaf daar verder te spelen.</div>'));
-    const cands = h('<div class="cands"></div>');
-    body.append(cands);
-    this.fillCandidates(cands, fen, this.a.positions[idx]?.lines || [], m ? m.uci : null, m);
+    if (!this.phone && actions) body.append(actions);
+  }
+
+  // Beste zet, Laat zien en Probeer opnieuw. Op een telefoon zitten de eerste twee al in de balk onderin.
+  reviewActions(m) {
+    const box = h('<div class="a-acts"></div>');
+    const add = (html, fn, { on = null, off = false, title = '' } = {}) => {
+      const b = h(`<button class="btn" ${on === null ? '' : `aria-pressed="${on}"`} ${off ? 'disabled' : ''} title="${title}">${html}</button>`);
+      b.addEventListener('click', fn);
+      box.append(b);
+    };
+    const retry = !!m && BAD.includes(m.cls);
+    if (!this.phone) {
+      add(`${ICON.bulb} Beste zet`, () => this.setShowBest(!this.showBest), { on: this.showBest, title: 'Pijl, beste zet in de uitleg en de lijst met goede zetten' });
+      add(`${ICON.play} Laat zien`, () => this.playLine(m.show.line), { off: !(m?.show.line.length > 1), title: 'Speel af wat er na deze zet gebeurt' });
+    } else if (!retry) return null;
+    add(`${ICON.retry} Probeer opnieuw`, () => this.startRetry(), { off: !retry, title: 'Zoek zelf een betere zet' });
+    return box;
   }
 
   fillCandidates(el, fen, storedLines, playedUci, playedMove) {
@@ -1191,39 +1262,20 @@ class ReviewView {
     this.setPreview({ fen: c.fen(), lastMove: [mv.from, mv.to], color: o.played ? CLS[o.cls]?.color : PREVIEW_BLUE, cls: o.cls, to: mv.to, ev: o.ev, label });
   }
 
-  // Grafiek op de echte pixelmaat (anders worden de stippen uitgerekt tot ovalen).
   graph(height, width = 392) {
-    const W = Math.max(200, Math.round(width));
-    const H = Math.round(height);
-    const wps = this.review.wps;
-    const n = wps.length - 1 || 1;
-    const x = i => (i / n) * W;
-    const y = wp => H - (wp / 100) * H;
-    const pts = wps.map((wp, i) => `${x(i).toFixed(1)},${y(wp).toFixed(1)}`).join(' ');
-    const dots = this.review.moves.map((m, i) => (['blunder', 'mistake', 'miss', ...SPECIAL].includes(m.cls)
-      ? `<circle cx="${x(i + 1).toFixed(1)}" cy="${y(wps[i + 1]).toFixed(1)}" r="3.6" fill="${CLS[m.cls].color}" stroke="#262522" stroke-width="1"/>` : '')).join('');
-    const cur = this.explore || this.retry ? '' : `<line x1="${x(this.ply)}" x2="${x(this.ply)}" y1="0" y2="${H}" stroke="#81b64c" stroke-width="2"/>`;
-    const svg = h(`<svg class="graph" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" height="${H}">
-      <polygon points="0,${H} ${pts} ${W},${H}" fill="#fff"/>
-      <line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="#888" stroke-width="1" stroke-dasharray="3 3" opacity=".6"/>
-      ${cur}${dots}</svg>`);
-    svg.addEventListener('click', e => {
-      const rect = svg.getBoundingClientRect();
-      const i = Math.round(((e.clientX - rect.left) / rect.width) * n);
-      if (this.mode === 'summary') this.mode = 'review';
-      this.goTo(i);
+    return graphSvg(this.review, {
+      width, height, ply: this.explore || this.retry ? null : this.ply,
+      onPick: i => { if (this.mode === 'summary') this.mode = 'review'; this.goTo(i); },
     });
-    return svg;
   }
 
   moveList() {
     const el = h('<div class="movelist"></div>');
     const ms = this.review.moves;
-    const show = ['brilliant', 'great', 'tricky', 'inaccuracy', 'mistake', 'miss', 'blunder', 'book'];
     if (ms[0]?.color === 'b') { el.append(h(`<div class="no">${ms[0].moveNo}.</div>`), h('<div class="mv"></div>')); }
     for (const m of ms) {
       if (m.color === 'w') el.append(h(`<div class="no">${m.moveNo}.</div>`));
-      const cell = h(`<div class="mv ${m.ply === this.ply && !this.explore ? 'cur' : ''}" title="${escRaw(`${m.moveNo}${m.color === 'w' ? '.' : '...'} ${sanWords(m.san)} (${CLS[m.cls]?.label || ''})`)}">${show.includes(m.cls) ? clsIcon(m.cls, 15) : ''}${esc(m.san)}</div>`);
+      const cell = h(`<div class="mv ${m.ply === this.ply && !this.explore ? 'cur' : ''}" title="${escRaw(`${m.moveNo}${m.color === 'w' ? '.' : '...'} ${sanWords(m.san)} (${CLS[m.cls]?.label || ''})`)}">${clsIcon(m.cls, 18)}<span>${esc(m.san)}</span></div>`);
       cell.addEventListener('click', () => { if (this.mode === 'summary') this.mode = 'review'; this.goTo(m.ply); });
       el.append(cell);
     }
@@ -1362,16 +1414,7 @@ class ReviewView {
     $('.explore-line', coach).append(...spans);
     this.say(body, coach);
     const acts = h('<div class="coach-actions"></div>');
-    if (pos !== null) {
-      const prev = h(`<button class="btn btn-small m-dup" title="Vorige zet (←)">${ICON.prev} Terug</button>`);
-      prev.addEventListener('click', () => this.undoExplore());
-      const next = h(`<button class="btn btn-small m-dup" title="Volgende zet van de variant (→)" ${pos >= total ? 'disabled' : ''}>Verder ${ICON.next}</button>`);
-      next.addEventListener('click', () => this.exploreTo(pos + 1));
-      acts.append(prev, next);
-    } else {
-      const undo = h(`<button class="btn btn-small m-dup">${ICON.prev} Zet terug</button>`);
-      undo.addEventListener('click', () => this.undoExplore());
-      acts.append(undo);
+    if (pos === null) {
       if (x.line) {
         const toLine = h(`<button class="btn btn-small" title="Terug naar de stelling waar je van de variant afging">Terug naar de variant</button>`);
         toLine.addEventListener('click', () => {
@@ -1384,16 +1427,17 @@ class ReviewView {
         acts.append(toLine);
       }
     }
-    const back = h(`<button class="btn btn-small btn-green" style="font-size:14px;padding:8px 12px">Terug naar de partij</button>`);
-    back.classList.add('m-dup');
-    back.addEventListener('click', () => { this.explore = null; this.liveEval = null; this.update(); });
-    acts.append(back);
-    body.append(acts);
-    const play = this.playButton(fen);
+    if (!this.phone && pos !== null && pos < total) {
+      const back = h('<button class="btn btn-small">Terug naar de partij</button>');
+      back.addEventListener('click', () => { this.explore = null; this.liveEval = null; this.update(); });
+      acts.append(back);
+    }
+    if (acts.childElementCount) body.append(acts);
+    const play = this.phone && this.playButton(fen);
     if (play) body.append(play);
     const st = gameOverText(chess);
     if (st) { body.append(h(`<div class="notice">${esc(st)}</div>`)); return; }
-    body.append(h(`<div class="section-title">Goede zetten voor ${chess.turn() === 'w' ? 'wit' : 'zwart'} hier</div>`));
+    body.append(h(`<div class="a-head"><h3>Goede zetten voor ${chess.turn() === 'w' ? 'wit' : 'zwart'}</h3></div>`));
     const cands = h('<div class="cands"><div class="loading">Engine rekent…</div></div>');
     body.append(cands);
     const mover = fen.split(' ')[1];
@@ -1498,19 +1542,20 @@ class ReviewView {
   renderRetry(body) {
     const r = this.retry;
     const m = r.move;
-    const coach = this.coach(`<div class="head">${ICON.retry.replace('<svg', '<svg width="20" height="20" style="color:#81b64c"')} Probeer opnieuw</div>
+    const coach = this.coach(`<div class="head">${ICON.retry.replace('<svg', '<svg width="20" height="20" style="color:var(--green)"')} Probeer opnieuw</div>
       <div class="txt">In de partij speelde ${r.color === 'w' ? 'wit' : 'zwart'} <b>${esc(m.san)}</b> (${CLS[m.cls].label.toLowerCase()}). Vind jij een betere zet? Speel hem op het bord.</div>`);
     const msg = r.msg && h(`<div class="retry-msg ${r.msg.ok === true ? 'ok' : r.msg.ok === false ? 'no' : ''}">${this.linkify(r.msg.text, this.ply)}</div>`);
     if (msg && this.phone) $('.txt', coach).replaceChildren(msg); // vast vak: het antwoord komt op de plek van de vraag
     this.say(body, coach);
-    if (msg && !this.phone) body.append(msg);
+    if (msg && !this.phone) $('.txt', coach).append(msg);
+    if (!this.phone) body.append(h('<div class="a-head"><h3>Tip</h3></div>'), h('<p class="muted" style="margin:0">Kijk eerst naar schaak, slaan en dreigingen. Je mag zo vaak proberen als je wilt.</p>'));
     const acts = h('<div class="coach-actions"></div>');
     if (!r.solved) {
-      const sol = h(`<button class="btn btn-small m-dup">${ICON.bulb} Toon oplossing</button>`);
+      const sol = h(`<button class="btn m-dup">${ICON.bulb} Toon oplossing</button>`);
       sol.addEventListener('click', () => this.showSolution());
       acts.append(sol);
     }
-    const stop = h(`<button class="btn btn-small btn-green m-dup" style="font-size:14px;padding:8px 12px">${r.solved ? 'Verder met de partij' : 'Stoppen'}</button>`);
+    const stop = h('<button class="btn m-dup">Terug naar de partij</button>');
     stop.addEventListener('click', () => { this.retry = null; this.update(); });
     acts.append(stop);
     body.append(acts);
@@ -1685,7 +1730,7 @@ class ReviewView {
     if (p.over) status = `<b>${esc(p.over)}</b>`;
     else if (p.thinking) status = 'De computer denkt na…';
     else status = `${p.lastBotSan ? `De computer speelde <b>${esc(p.lastBotSan)}</b>. ` : ''}Jij bent aan zet (${youW ? 'wit' : 'zwart'}): sleep of klik een stuk.`;
-    this.say(body, this.coach(`<div class="head">${ICON.bot.replace('<svg', '<svg width="22" height="22" style="color:#81b64c"')} Speel tegen de computer</div><div class="txt">${status}
+    this.say(body, this.coach(`<div class="head">${ICON.bot.replace('<svg', '<svg width="22" height="22" style="color:var(--green)"')} Speel tegen de computer</div><div class="txt">${status}
       ${p.hint ? '<div class="words">Hint: de groene pijl is de beste zet volgens de engine.</div>' : ''}</div>`));
 
     const opts = BOT_LEVELS.map(l => `<option value="${l.id}" ${l.id === p.level.id ? 'selected' : ''}>${l.label}${l.id === p.suggested ? ' (niveau tegenstander)' : ''}</option>`).join('');
@@ -1713,9 +1758,12 @@ class ReviewView {
     }
     const again = h(`<button class="btn btn-small">${ICON.retry} Opnieuw vanaf het begin</button>`);
     again.addEventListener('click', () => this.restartPlay());
-    const stop = h(`<button class="btn btn-small">${ICON.back} Terug naar de partij</button>`);
-    stop.addEventListener('click', () => this.stopPlay());
-    acts2.append(again, stop);
+    acts2.append(again);
+    if (this.phone || p.over) { // anders is het de grote knop onderin
+      const stop = h(`<button class="btn btn-small">${ICON.back} Terug naar de partij</button>`);
+      stop.addEventListener('click', () => this.stopPlay());
+      acts2.append(stop);
+    }
     body.append(acts2);
 
     const sans = p.chess.history();

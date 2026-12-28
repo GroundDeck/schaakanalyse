@@ -2,7 +2,7 @@
 // Oefenstof: basiseindspelen (K+D/K+T tegen K) en stellingen uit je eigen geanalyseerde partijen.
 import { Chess } from '../vendor/chess.js';
 import * as store from './store.js';
-import { $, $$, h, esc as escRaw, figText } from './util.js';
+import { $, $$, h, esc as escRaw, figHtml as esc, pieceIcons } from './util.js';
 import { ICON } from './icons.js';
 import { MODULES, moduleById, buildPuzzlesAsync, recommend, startPosition, randomMateIn1, promotedSafely, kingMoves } from '../lib/training.js';
 import { explainCandidate, candidateClass } from '../lib/explain-move.js';
@@ -14,7 +14,6 @@ import * as aa from './auto-analyse.js';
 import { renderPuzzles, cleanupPuzzles } from './puzzle-page.js';
 import { renderCoach, cleanupCoach } from './coach-page.js';
 
-const esc = s => escRaw(figText(s));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const COLOR_NL = { w: 'wit', b: 'zwart' };
 const fmtDay = iso => (iso ? new Date(iso).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
@@ -114,7 +113,7 @@ async function renderOverview(root) {
   const reasonOf = id => recs.find(r => r.id === id)?.reason || '';
   const card = m => `<a class="mod-card ${m.id === top.id ? 'is-rec' : ''}" href="#/training/${m.id}">
         ${m.id === top.id ? '<span class="mod-flag">Aanbevolen</span>' : ''}
-        <div class="mod-top"><div class="mod-icon ${m.icon.length > 1 ? 'small' : ''}">${m.icon}</div><div><div class="mod-title">${esc(m.title)}</div><div class="mod-sub">${esc(m.sub)}</div></div></div>
+        <div class="mod-top"><div class="mod-icon ${m.icon.length > 1 ? 'small' : ''}">${pieceIcons(m.icon)}</div><div><div class="mod-title">${esc(m.title)}</div><div class="mod-sub">${esc(m.sub)}</div></div></div>
         <div class="mod-desc">${esc(m.desc)}</div>
         <div class="mod-why">${esc(reasonOf(m.id))}</div>
         <div class="mod-prog"><div style="width:${pct(m).toFixed(0)}%"></div></div>
@@ -128,13 +127,13 @@ async function renderOverview(root) {
     <div class="card rec-card">
       <div class="rec-label">${ICON.target} Aanbevolen voor jou</div>
       <div class="rec-main">
-        <div class="mod-icon big ${topMod.icon.length > 1 ? 'small' : ''}">${topMod.icon}</div>
+        <div class="mod-icon big ${topMod.icon.length > 1 ? 'small' : ''}">${pieceIcons(topMod.icon)}</div>
         <div class="rec-text"><h2>${esc(topMod.title)}</h2><div class="rec-sub">${esc(topMod.sub)}</div><p>${esc(top.reason)}</p></div>
         <a class="btn btn-green" href="#/training/${topMod.id}">Start</a>
       </div>
     </div>
     <div class="mod-grid">
-      <a class="mod-card" href="#/training/puzzels"><div class="mod-top"><div class="mod-icon">♞</div><div><div class="mod-title">Puzzels</div><div class="mod-sub">Op jouw niveau, per thema of op tijd</div></div></div>
+      <a class="mod-card" href="#/training/puzzels"><div class="mod-top"><div class="mod-icon">${pieceIcons('♞')}</div><div><div class="mod-title">Puzzels</div><div class="mod-sub">Op jouw niveau, per thema of op tijd</div></div></div>
         <div class="mod-desc">Duizenden puzzels uit echte partijen: vorken, penningen, mat en meer. Ze groeien mee met wat je kunt.</div>
         <div class="mod-stat">${store.setting('puzzles')?.n ? `Puzzelrating ${store.setting('puzzles').rating} · ${store.setting('puzzles').n} gedaan` : 'Nog niet geoefend'}</div></a>
       <a class="mod-card" href="#/training/coach"><div class="mod-top"><div class="mod-icon">${ICON.coach}</div><div><div class="mod-title">Speel met de coach</div><div class="mod-sub">Een hele partij met uitleg bij elke zet</div></div></div>
@@ -210,7 +209,7 @@ async function renderSession(root, id) {
 
 class Session extends BoardSession {
   constructor(root, mod, list) {
-    super(root, { title: mod.title, icon: /^[+♔♕♖♗♘♙♟♜]+$/.test(mod.icon) ? `<span class="head-fig">${mod.icon}</span>` : ICON.target });
+    super(root, { title: mod.title, icon: /^[+♔♕♖♗♘♙♟♜]+$/.test(mod.icon) ? `<span class="head-fig">${pieceIcons(mod.icon)}</span>` : ICON.target });
     this.mod = mod;
     this.list = list;
     this.next();
@@ -504,7 +503,7 @@ class Session extends BoardSession {
       if (hist.length && g.mateLeft) goal += ` Vanaf hier kan het nog in ${zetten(g.mateLeft)}.`;
       goal += '</div>';
     }
-    body.append(this.coach(`<div class="head">${m.kind === 'endgame' ? `<span class="head-fig">${m.icon}</span>` : ICON.star.replace('<svg', '<svg width="20" height="20" style="color:#81b64c"')} ${esc(m.title)}</div>
+    body.append(this.coach(`<div class="head">${m.kind === 'endgame' ? `<span class="head-fig">${pieceIcons(m.icon)}</span>` : ICON.star.replace('<svg', '<svg width="20" height="20" style="color:var(--green)"')} ${esc(m.title)}</div>
       <div>${intro}</div>${status}${goal}`));
     if (g.msg && !g.over) body.append(h(`<div class="retry-msg no">${esc(g.msg.text)}</div>`));
     if (kSquares && kSquares.length <= 2 && !g.over) {
@@ -738,7 +737,7 @@ class Session extends BoardSession {
     } else {
       task = `In de partij speelde je hier <b>${esc(p.playedSan)}</b> en verloor je materiaal. <b>Vind een zet waarbij alles veilig blijft.</b> Kijk voor je zet: wat valt de tegenstander aan, en wat staat er ongedekt?`;
     }
-    body.append(this.coach(`<div class="head">${ICON.target.replace('<svg', '<svg width="20" height="20" style="color:#81b64c"')} ${esc(m.title)}</div><div>${task}</div>`));
+    body.append(this.coach(`<div class="head">${ICON.target.replace('<svg', '<svg width="20" height="20" style="color:var(--green)"')} ${esc(m.title)}</div><div>${task}</div>`));
     if (z.msg) body.append(h(`<div class="retry-msg ${z.msg.ok === true ? 'ok' : z.msg.ok === false ? 'no' : ''}">${esc(z.msg.text)}</div>`));
 
     const acts = h('<div class="coach-actions"></div>');

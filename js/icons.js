@@ -43,27 +43,41 @@ export const CLS_HELP = {
   blunder: 'Een grote fout waardoor je materiaal verliest of mat toestaat.',
 };
 
+// Lijniconen voor knoppen en menu; de gevulde (kroon, vlag, ster) staan er los bij.
+const line = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 export const ICON = {
-  first: '<svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>',
-  prev: '<svg viewBox="0 0 24 24"><path d="M17 5v14L6 12z"/></svg>',
-  next: '<svg viewBox="0 0 24 24"><path d="M7 5v14l11-7z"/></svg>',
-  last: '<svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>',
+  list: line('M4 6h16M4 12h16M4 18h16'),
+  book: line('M4 5h6a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v12a2 2 0 0 1 2-2h6z'),
+  chart: line('M5 20V11M12 20V4M19 20v-6'),
+  board: line('M4 4h16v16H4zM4 12h16M12 4v16'),
+  plus: line('M12 5v14M5 12h14'),
+  search: line('M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4 4'),
+  king_down: '<svg viewBox="0 0 24 24" aria-hidden="true"><g transform="rotate(68 12 13)"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2v5M9.7 4.3h4.6"/><path fill="currentColor" d="M8.3 17L6 11.2C7.6 8.6 10.6 8.4 12 10c1.4-1.6 4.4-1.4 6 1.2L15.7 17zM7.6 18.4h8.8V21H7.6z"/></g></svg>',
+  first: line('M18 5l-7 7 7 7M6 5v14'),
+  prev: line('M15 5l-7 7 7 7'),
+  next: line('M9 5l7 7-7 7'),
+  last: line('M6 5l7 7-7 7M18 5v14'),
   crown: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 7l4.5 4L12 4l4.5 7L21 7l-2 10H5zM5 18.5h14V21H5z"/></svg>',
   flag: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 3h2v1h12l-3 4.5L19 13H7v8H5z"/></svg>',
-  play: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM10 7.5l7 4.5-7 4.5z"/></svg>',
-  flip: '<svg viewBox="0 0 24 24"><path d="M7 3l-4 4h3v10h2V7h3zM17 21l4-4h-3V7h-2v10h-3z"/></svg>',
-  overview: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M4 5h16v2H4zm0 6h16v2H4zm0 6h10v2H4z"/></svg>',
+  play: line('M7 5v14l12-7z'),
+  flip: line('M7 4v14M3 8l4-4 4 4M17 20V6M13 16l4 4 4-4'),
+  overview: line('M4 6h16M4 12h16M4 18h16'),
   back: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  coach: '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="31" fill="#81b64c"/><path fill="#fff" d="M32 12a8 8 0 0 1 5 14.2c2.6 1.6 4.4 4.3 4.6 7.8H22.4c.2-3.5 2-6.2 4.6-7.8A8 8 0 0 1 32 12zM24 37h16l3 11H21zM17 50h30v4H17z"/></svg>',
+  coach: '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="31" fill="#8fce5c"/><path fill="#fff" d="M32 12a8 8 0 0 1 5 14.2c2.6 1.6 4.4 4.3 4.6 7.8H22.4c.2-3.5 2-6.2 4.6-7.8A8 8 0 0 1 32 12zM24 37h16l3 11H21zM17 50h30v4H17z"/></svg>',
   star: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2l3 6.5 7 .8-5.2 4.8 1.4 7L12 17.6 5.8 21l1.4-7L2 9.3l7-.8z"/></svg>',
-  bulb: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M9 21h6v-1.5H9zM12 2a7 7 0 0 0-4 12.7V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.3A7 7 0 0 0 12 2z"/></svg>',
-  retry: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 5V1L7 6l5 5V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>',
+  bulb: line('M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z'),
+  retry: line('M4 12a8 8 0 1 0 3-6M4 4v4h4'),
   camera: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M9 4 7.2 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.2L15 4zm3 4.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zm0 2a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>',
-  bot: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M11 2h2v3h4a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h4zM9 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM8 21h8v1.5H8zM1 10h2v4H1zm20 0h2v4h-2z"/></svg>',
-  sound: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>',
-  mute: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9zm13.6 3 2.7-2.7-1.4-1.4-2.7 2.7-2.7-2.7-1.4 1.4 2.7 2.7-2.7 2.7 1.4 1.4 2.7-2.7 2.7 2.7 1.4-1.4z"/></svg>',
-  target: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8zm0-14a6 6 0 1 0 6 6 6 6 0 0 0-6-6zm0 10a4 4 0 1 1 4-4 4 4 0 0 1-4 4zm0-6a2 2 0 1 0 2 2 2 2 0 0 0-2-2z"/></svg>',
-  gear: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>',
-  refresh: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M17.7 6.3A8 8 0 1 0 19.7 14h-2.1a6 6 0 1 1-1.4-6.2L13 11h7V4z"/></svg>',
-  eye: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 5C6.5 5 2.7 9.2 1.5 12c1.2 2.8 5 7 10.5 7s9.3-4.2 10.5-7C21.3 9.2 17.5 5 12 5zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm0-2.2a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6z"/></svg>',
+  bot: line('M6 8h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM12 8V4M9 13h.01M15 13h.01'),
+  sound: line('M4 9.5v5h3.5l4.5 4v-13l-4.5 4zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11'),
+  mute: line('M4 9.5v5h3.5l4.5 4v-13l-4.5 4zM16 9.5l5 5M21 9.5l-5 5'),
+  target: line('M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z'),
+  gear: line('M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6'),
+  refresh: line('M20 11a8 8 0 1 0-2 6M20 5v6h-6'),
+  eye: line('M2 12c1.7-3.5 5.2-6.5 10-6.5S20.3 8.5 22 12c-1.7 3.5-5.2 6.5-10 6.5S3.7 15.5 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'),
 };
+
+// Uitslag als teken: kroon = gewonnen, omgevallen koning = verloren, ½ = remise
+const RESULT = { win: ['Gewonnen', ICON.crown], loss: ['Verloren', ICON.king_down], draw: ['Remise', '½'] };
+export const resultMark = outcome => (RESULT[outcome] ? RESULT[outcome][1] : '–');
+export const resultIcon = outcome => `<span class="res ${outcome}" role="img" aria-label="${RESULT[outcome]?.[0] || 'Onbekend'}" title="${RESULT[outcome]?.[0] || ''}">${resultMark(outcome)}</span>`;

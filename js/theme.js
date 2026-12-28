@@ -1,4 +1,4 @@
-// Bordkleuren en stukkensets. De keuze staat in de instellingen (startpagina) en geldt voor elk bord in de app.
+// Bordkleuren en stukkensets. De keuze staat in de instellingen en geldt voor elk bord in de app.
 import * as store from './store.js';
 
 // De bekendste bordkleuren (zelfde soort tinten als op de grote schaaksites)
@@ -13,6 +13,7 @@ export const BOARDS = [
 ];
 
 export const PIECE_SETS = [
+  { id: 'eigen', label: 'Helder (eigen set)' },
   { id: 'modern', label: 'Modern (zacht, dikke rand)' },
   { id: 'klassiek', label: 'Klassiek' },
   { id: 'chessnut', label: 'Chessnut (rond)' },

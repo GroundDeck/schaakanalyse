@@ -1,0 +1,317 @@
+// Startpagina: je partijen als kaarten met de eindstelling, en op een breed scherm een voorbeeld ernaast.
+import * as store from './store.js';
+import { $, $$, h, esc, fmtDate, figHtml } from './util.js';
+import { CLS, CLS_ORDER, SPECIAL, reviewGame } from '../lib/review.js';
+import { reviewOptions } from '../lib/analyse-game.js';
+import { parseGame } from '../lib/game.js';
+import { clsIcon, ICON, resultIcon, resultMark } from './icons.js';
+import { graphSvg } from './board-ui.js';
+import { miniBoardHtml, endPosition, lazyMiniBoards } from './mini-board.js';
+import * as aa from './auto-analyse.js';
+
+const WIDE = matchMedia('(min-width: 901px)'); // gelijk aan .games-page in css/app.css: vanaf hier staat het voorbeeld ernaast
+const KEY_MOMENTS = ['blunder', 'mistake', 'miss', ...SPECIAL];
+
+let monthsShown = 1;
+let homeLoadedAt = 0;
+let selected = null; // id van de partij in het voorbeeld (blijft staan als je terugkomt)
+// zoeken en filters (blijven staan als de lijst opnieuw getekend wordt)
+const NO_FILTER = { q: '', result: '', speed: '', color: '', moves: '' };
+let filters = { ...NO_FILTER };
+let moreFilters = false;
+const RESULTS = [['win', 'Alleen gewonnen partijen'], ['loss', 'Alleen verloren partijen'], ['draw', 'Alleen remises']];
+const FILTER_SELECTS = [
+  ['speed', 'Tempo', [['', 'Alle tempo\'s'], ['bullet', 'Bullet'], ['blitz', 'Blitz'], ['rapid', 'Rapid'], ['daily', 'Daily']]],
+  ['color', 'Kleur', [['', 'Wit en zwart'], ['w', 'Ik had wit'], ['b', 'Ik had zwart']]],
+  ['moves', 'Zetten', [['', 'Alle partijen'], ['brilliant', 'Met een briljante zet'], ['great', 'Met een geweldige zet'], ['blunder', 'Met een blunder'], ['noblunder', 'Zonder blunder'], ['missed', 'Met een gemiste kans'], ['analysed', 'Geanalyseerd'], ['todo', 'Nog niet geanalyseerd']]],
+];
+
+// Naam van de opening: uit de analyse, anders uit de chess.com-link in de PGN (ECOUrl)
+function openingOf(g, a) {
+  const n = a?.review?.opening?.name || a?.opening;
+  if (n) return typeof n === 'string' ? n : n.name || '';
+  const url = /\[ECOUrl\s+"[^"]*\/openings\/([^"]+)"\]/.exec(g.pgn || '')?.[1];
+  return url ? decodeURIComponent(url).replace(/-/g, ' ') : '';
+}
+const opponentOf = g => (g.playerColor === 'w' ? g.black : g.white);
+const movesOf = g => Math.ceil(g.plies / 2);
+
+function dayOf(iso) {
+  const d = new Date(iso);
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 86400000);
+  const time = d.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
+  if (days === 0) return `Vandaag ${time}`;
+  if (days === 1) return `Gisteren ${time}`;
+  return fmtDate(iso);
+}
+
+export async function renderHome(app) {
+  const user = store.setting('user');
+  homeLoadedAt = Date.now();
+  app.innerHTML = `<div class="games-page">
+    <div class="games-main">
+      <div class="home-head"><h1>Partijen</h1>
+        <div class="home-tools">
+          <button class="btn icon-btn" id="refresh" title="Nieuwe partijen ophalen bij chess.com" aria-label="Verversen">${ICON.refresh}</button>
+          <a class="btn" href="#/pgn">${ICON.plus}<span>Nieuwe partij</span></a>
+          <a class="btn icon-btn only-phone" href="#/instellingen" aria-label="Instellingen">${ICON.gear}</a>
+        </div></div>
+      <div id="filters"></div>
+      <div id="pend"></div>
+      <div id="games"><div class="muted">Partijen laden…</div></div>
+    </div>
+    <aside class="games-side" id="side" aria-label="Voorbeeld van de gekozen partij"></aside>
+  </div>`;
+  $('#refresh', app).addEventListener('click', () => refreshHome(app));
+  const box = $('#games', app);
+  const pend = $('#pend', app);
+  const side = $('#side', app);
+  let games, done;
+  // Eerst de eigen kopie van de vorige keer tonen (meteen), en ondertussen bij chess.com verversen.
+  const freshP = store.recentGames(user, monthsShown);
+  freshP.catch(() => {});
+  let cached = null;
+  try {
+    const [c, analyses] = await Promise.all([store.cachedRecentGames(user, monthsShown).catch(() => null), store.allAnalyses()]);
+    done = new Map(analyses.map(a => [a.id, a]));
+    cached = c?.length ? c : null;
+    games = cached || await freshP;
+  } catch (e) {
+    box.innerHTML = `<div class="err">Kon je partijen niet laden: ${esc(e.message)}</div><div style="margin-top:10px"><button class="btn" id="retry">Opnieuw proberen</button></div>`;
+    $('#retry', box).addEventListener('click', () => renderHome(app));
+    return;
+  }
+  if (!box.isConnected) return; // intussen al naar een andere pagina
+  if (!games.length) { box.innerHTML = '<div class="muted">Geen partijen gevonden.</div>'; return; }
+
+  const byId = id => games.find(g => g.id === id);
+  const urlOf = (g, ply = null) => `#/game/${g.id}?u=${encodeURIComponent(user)}${ply ? `&ply=${ply}` : ''}`;
+  const accOf = (g, pc) => {
+    const a = done.get(g.id);
+    if (!a || !pc) return null;
+    const v = a.review?.summary?.[pc]?.accuracy ?? a.accuracy?.[pc] ?? (a.playerColor === pc ? a.playerAccuracy : null) ?? null;
+    return v === null ? null : Math.round(v);
+  };
+  const accBar = (g, acc) => `<b class="g-acc">${acc}%</b><span class="g-bar ${g.outcome}"><span style="width:${acc}%"></span></span>`;
+  const status = (g, s) => {
+    const acc = accOf(g, g.playerColor);
+    if (done.has(g.id)) return acc === null ? '<span class="muted small">Geanalyseerd</span>' : accBar(g, acc);
+    if (s.current?.id === g.id) {
+      const pct = Math.round((100 * s.current.k) / Math.max(1, s.current.n));
+      return `<span class="row-busy"><span class="spin"></span>${pct}%</span><span class="g-bar busy"><span style="width:${pct}%"></span></span>`;
+    }
+    // loopt er een rij: "Nu" zet deze partij vooraan (de huidige wordt even onderbroken)
+    const now = label => `<button type="button" class="btn btn-small" data-now title="Deze partij nu analyseren, daarna verder met de rij">${label}</button>`;
+    if (s.ids.has(g.id)) return `<span class="queued"><span class="muted small">in de rij</span>${now('Nu')}</span>`;
+    if (s.running && aa.isAnalysable(g)) return now('Analyseer');
+    return '<span class="muted small">Nog niet geanalyseerd</span>';
+  };
+  const cardHtml = (g, s) => {
+    const opp = opponentOf(g);
+    const opening = openingOf(g, done.get(g.id));
+    return `<div class="g-card${g.id === selected ? ' sel' : ''}" data-id="${g.id}">
+      <div class="g-board"><div class="mini" data-mini="${g.id}"></div>${resultIcon(g.outcome)}</div>
+      <div class="g-info">
+        <a class="g-name" href="${urlOf(g)}"><span>${esc(opp.name)}</span><span class="colordot ${g.playerColor || 'w'}" title="Jij had ${g.playerColor === 'b' ? 'zwart' : 'wit'}"></span></a>
+        <span class="g-line">${opening ? esc(opening) : esc(g.howNl)}</span>
+        <span class="g-line">${dayOf(g.date)}</span>
+        <div class="g-st">${status(g, s)}</div>
+      </div></div>`;
+  };
+
+  // ---------- balk: nog te analyseren / bezig ----------
+  const paintPend = s => {
+    const todo = games.filter(g => !done.has(g.id) && aa.isAnalysable(g));
+    if (s.running) {
+      const cur = s.current;
+      const pct = cur ? (100 * (s.done + cur.k / Math.max(1, cur.n))) / Math.max(1, s.total) : (100 * s.done) / Math.max(1, s.total);
+      pend.innerHTML = `<div class="new-games"><div><b>Partij ${Math.min(s.done + 1, s.total)} van ${s.total} wordt geanalyseerd</b>${cur?.opponent ? ` <span class="muted">(tegen ${esc(cur.opponent)})</span>` : ''}
+        <div class="progress"><div style="width:${pct.toFixed(0)}%"></div></div></div>
+        <button class="btn btn-small" id="pend-stop">Stoppen</button></div>`;
+      $('#pend-stop', pend).addEventListener('click', () => aa.stop());
+    } else if (todo.length) {
+      pend.innerHTML = `<div class="new-games"><div><b>${todo.length} ${todo.length === 1 ? 'partij is' : 'partijen zijn'} nog niet geanalyseerd.</b> <span class="muted">Daarna ${todo.length === 1 ? 'telt hij' : 'tellen ze'} mee in je training en inzichten.</span></div>
+        <button class="btn btn-small btn-green" id="pend-all">${todo.length === 1 ? 'Analyseer' : `Alle ${todo.length} analyseren`}</button></div>`;
+      $('#pend-all', pend).addEventListener('click', () => aa.enqueue(todo, { fast: true }));
+    } else {
+      pend.innerHTML = '';
+    }
+  };
+
+  // ---------- voorbeeld naast de kaarten ----------
+  const TITLE = { win: 'Gewonnen van', loss: 'Verloren van', draw: 'Remise tegen' };
+  const paintSide = () => {
+    if (!WIDE.matches) { side.innerHTML = ''; return; }
+    const g = byId(selected);
+    if (!g) { side.innerHTML = '<div class="muted">Kies een partij om hem hier te bekijken.</div>'; return; }
+    const a = done.get(g.id);
+    const pc = g.playerColor || 'w';
+    const end = endPosition(g);
+    const opening = openingOf(g, a);
+    const acc = c => { const v = accOf(g, c); return v === null ? '–' : `${v}%`; };
+    const other = pc === 'w' ? 'b' : 'w';
+    side.innerHTML = `
+      <div class="s-head">
+        <div class="mini">${miniBoardHtml(end.fen, { orientation: pc === 'b' ? 'black' : 'white', lastMove: end.lastMove })}</div>
+        <div class="s-text">
+          <div class="s-title">${resultIcon(g.outcome)}<h2>${TITLE[g.outcome] || 'Partij tegen'} ${esc(opponentOf(g).name)}</h2></div>
+          <div class="muted">${esc(g.howNl ? g.howNl[0].toUpperCase() + g.howNl.slice(1) : 'Afgelopen')} na ${movesOf(g)} zetten${opening ? `, ${esc(opening)}` : ''}</div>
+          ${a ? `<div class="s-acc"><div><b>${acc(pc)}</b><span>jij</span></div><div class="muted"><b>${acc(other)}</b><span>${esc(opponentOf(g).name)}</span></div></div>` : `<div class="muted small">Tegenstander: rating ${esc(opponentOf(g).rating ?? '?')}</div>`}
+        </div></div>
+      <div id="s-more"></div>
+      <a class="btn btn-green big" href="${urlOf(g)}">${a ? 'Start de analyse' : 'Analyseer deze partij'} ${ICON.next}</a>`;
+    if (!a?.positions || !a.review?.moves) return;
+    const more = $('#s-more', side);
+    try {
+      const game = parseGame(a.pgn);
+      const review = reviewGame(game, a.positions, reviewOptions(a, game, {}));
+      const go = ply => { location.hash = urlOf(g, ply); };
+      more.append(graphSvg(review, { width: more.clientWidth, height: 84, onPick: i => go(Math.max(1, i)) }));
+    } catch (e) { console.warn('voorbeeldgrafiek', e); }
+    const counts = a.review.summary?.[pc]?.counts || {};
+    more.append(h(`<div class="s-counts">${CLS_ORDER.filter(k => counts[k]).map(k => `<span title="${CLS[k].label}">${clsIcon(k, 22)}${counts[k]}</span>`).join('')}</div>`));
+    const key = a.review.moves.filter(m => m.c === pc && KEY_MOMENTS.includes(m.cls));
+    if (key.length) {
+      more.append(h('<h3>Belangrijke momenten</h3>'));
+      more.append(h(`<div class="s-moments">${key.slice(0, 8).map(m => `<a href="${urlOf(g, m.ply)}">${clsIcon(m.cls, 24)}<b>${figHtml(`${m.n}${m.c === 'w' ? '.' : '...'} ${m.san}`)}</b><span>${figHtml(m.text)}</span>${ICON.next}</a>`).join('')}</div>`));
+    }
+  };
+  const select = id => {
+    selected = id;
+    for (const c of $$('.g-card', box)) c.classList.toggle('sel', c.dataset.id === id);
+    paintSide();
+    side.scrollTop = 0;
+  };
+
+  // ---------- zoeken en filters ----------
+  const countsOf = g => {
+    const a = done.get(g.id);
+    return a ? (a.review?.summary?.[g.playerColor]?.counts || (a.playerColor === g.playerColor ? a.counts : null) || {}) : null;
+  };
+  const matches = g => {
+    const f = filters;
+    if (f.result && g.outcome !== f.result) return false;
+    if (f.speed && g.timeClass !== f.speed) return false;
+    if (f.color && g.playerColor !== f.color) return false;
+    if (f.moves) {
+      const c = countsOf(g);
+      if (f.moves === 'todo') return !c;
+      if (!c) return false;
+      if (f.moves === 'noblunder' && c.blunder) return false;
+      if (!['noblunder', 'analysed'].includes(f.moves) && !c[f.moves === 'missed' ? 'miss' : f.moves]) return false;
+    }
+    if (f.q) {
+      const hay = `${opponentOf(g)?.name || ''} ${openingOf(g, done.get(g.id))} ${g.howNl || ''}`.toLowerCase();
+      if (!f.q.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w))) return false;
+    }
+    return true;
+  };
+  const filterBar = $('#filters', app);
+  const extraOn = () => FILTER_SELECTS.some(([k]) => filters[k]);
+  const paintFilters = () => {
+    const opps = [...new Set(games.map(g => opponentOf(g)?.name).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    filterBar.innerHTML = `<div class="filters">
+      <label class="f-search">${ICON.search}<input type="search" id="f-q" list="f-opps" placeholder="Zoek tegenstander of opening" aria-label="Zoek tegenstander of opening" value="${esc(filters.q)}" autocomplete="off" enterkeyhint="search"></label>
+      <datalist id="f-opps">${opps.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+      ${RESULTS.map(([v, t]) => `<button type="button" class="btn f-btn ${v}" data-r="${v}" aria-pressed="${filters.result === v}" aria-label="${t}" title="${t}">${resultMark(v)}</button>`).join('')}
+      <button type="button" class="btn f-btn${extraOn() ? ' on' : ''}" id="f-more" aria-expanded="${moreFilters}" aria-label="Meer filters" title="Meer filters">${ICON.gear}</button>
+    </div>
+    <div class="filters f-extra${moreFilters ? '' : ' hidden'}">
+      ${FILTER_SELECTS.map(([k, label, opts]) => `<select data-f="${k}" aria-label="${label}" class="${filters[k] ? 'on' : ''}">${opts.map(([v, t]) => `<option value="${v}" ${filters[k] === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`).join('')}
+    </div><div class="filter-info muted small" id="f-info"></div>`;
+    $('#f-q', filterBar).addEventListener('input', e => { filters.q = e.target.value.trim(); paint(); });
+    $$('[data-r]', filterBar).forEach(b => b.addEventListener('click', () => {
+      filters.result = filters.result === b.dataset.r ? '' : b.dataset.r;
+      $$('[data-r]', filterBar).forEach(x => x.setAttribute('aria-pressed', filters.result === x.dataset.r));
+      paint();
+    }));
+    $('#f-more', filterBar).addEventListener('click', e => {
+      moreFilters = !moreFilters;
+      $('.f-extra', filterBar).classList.toggle('hidden', !moreFilters);
+      e.currentTarget.setAttribute('aria-expanded', moreFilters);
+    });
+    $$('select[data-f]', filterBar).forEach(sel => sel.addEventListener('change', e => {
+      filters[sel.dataset.f] = e.target.value;
+      sel.classList.toggle('on', !!e.target.value);
+      $('#f-more', filterBar).classList.toggle('on', extraOn());
+      paint();
+    }));
+  };
+
+  // ---------- kaarten ----------
+  let io = null;
+  const paint = (s = aa.state()) => {
+    const shown = games.filter(matches);
+    const fi = $('#f-info', filterBar);
+    fi.innerHTML = Object.values(filters).some(Boolean) ? `${shown.length} van ${games.length} partijen <button type="button" class="linkbtn" id="f-reset">Filters wissen</button>` : '';
+    $('#f-reset', fi)?.addEventListener('click', () => { filters = { ...NO_FILTER }; paintFilters(); paint(); });
+    if (!shown.some(g => g.id === selected)) selected = shown[0]?.id || null;
+    box.innerHTML = `${shown.length ? '' : '<div class="muted" style="padding:6px 0 14px">Geen partijen gevonden met deze filters. Zoek je verder terug? Laad dan oudere partijen.</div>'}
+      <div class="g-grid">${shown.map(g => cardHtml(g, s)).join('')}<button type="button" class="g-more" id="more">Oudere partijen laden</button></div>`;
+    io?.disconnect();
+    io = lazyMiniBoards(byId);
+    $$('[data-mini]', box).forEach(el => io.observe(el));
+    $('#more', box).addEventListener('click', e => {
+      e.currentTarget.disabled = true;
+      e.currentTarget.textContent = 'Laden…';
+      monthsShown++;
+      renderHome(app);
+    });
+    paintPend(s);
+    paintSide();
+  };
+  box.addEventListener('click', e => {
+    const card = e.target.closest('.g-card');
+    const g = card && byId(card.dataset.id);
+    if (!g) return;
+    // knop "Nu"/"Analyseer" terwijl er een rij loopt: niet naar de partij gaan, maar hem vooraan zetten
+    if (e.target.closest('[data-now]')) { e.preventDefault(); aa.prioritize(g); return; }
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return; // nieuw tabblad
+    e.preventDefault();
+    // met een voorbeeld ernaast: eerst kiezen, nog een keer klikken = openen
+    if (WIDE.matches && g.id !== selected) select(g.id);
+    else location.hash = urlOf(g);
+  });
+  paintFilters();
+  paint();
+  const onWide = () => { if (box.isConnected) paintSide(); else WIDE.removeEventListener('change', onWide); };
+  WIDE.addEventListener('change', onWide);
+  // live bijwerken terwijl er op de achtergrond geanalyseerd wordt
+  const unsub = aa.onChange(s => {
+    if (!box.isConnected) { unsub(); return; }
+    if (s.saved) done.set(s.saved.id, s.saved);
+    // alleen de stand per kaart bijwerken (de hele lijst opnieuw tekenen zou je scrollpositie/klik verstoren)
+    for (const card of $$('.g-card', box)) {
+      const g = byId(card.dataset.id);
+      if (!g) continue;
+      const html = status(g, s);
+      const st = $('.g-st', card);
+      if (st.dataset.html !== html) { st.dataset.html = html; st.innerHTML = html; }
+    }
+    if (s.saved?.id === selected) paintSide();
+    paintPend(s);
+  });
+  // De lijst kwam uit de eigen kopie: zodra chess.com antwoordt, bijwerken als er iets veranderd is.
+  if (cached) {
+    freshP.then(fresh => {
+      if (!box.isConnected || !fresh.length) return;
+      const key = list => list.map(g => `${g.id}:${g.outcome}`).join();
+      if (key(fresh) === key(games)) return;
+      if (selected === games[0]?.id) selected = null; // stond je op de nieuwste, dan nu weer op de nieuwste
+      games = fresh;
+      paintFilters();
+      paint();
+    }).catch(() => { /* chess.com even niet bereikbaar: de bewaarde lijst blijft staan */ });
+  }
+}
+
+// Partijenlijst opnieuw bij chess.com ophalen (knop, of als je na een tijdje terugkomt in de app)
+function refreshHome(app) {
+  store.clearChessComCache();
+  renderHome(app);
+  aa.autoCheck();
+}
+document.addEventListener('visibilitychange', () => {
+  const page = $('.games-page');
+  if (document.visibilityState === 'visible' && page && Date.now() - homeLoadedAt > 60000) refreshHome(page.parentElement);
+});

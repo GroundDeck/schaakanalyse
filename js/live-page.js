@@ -13,14 +13,13 @@ import { borrowEngines, returnEngines, poolSize } from './engine-web.js';
 import * as aa from './auto-analyse.js';
 import { info } from './glossary.js';
 import { clsIcon, ICON } from './icons.js';
-import { $, $$, h, esc as escRaw, evalWords, evClass, figText, sanWords } from './util.js';
+import { $, $$, h, esc as escRaw, evalWords, evClass, figHtml as esc, sanWords } from './util.js';
 import { LiveCamera } from './live-camera.js';
 import * as store from './store.js';
 import { freshGame, loadGame, saveGame, savedGames, removeGame, openSaved } from './live-store.js';
 import { newClock, startClock, pauseClock, switchClock, checkFlag, timeLeft, clockText, winnerOnTime } from './live-clock.js';
 import { playMove, playSound } from './sound.js';
 
-const esc = s => escRaw(figText(s));
 const LINES = 3; // zoveel goede zetten per stelling
 const MOVETIME_MS = 2500; // tijdslimiet per stelling, zodat je ook op een telefoon snel antwoord hebt
 const EVENT = 'Live bord';
@@ -577,7 +576,7 @@ class LiveView {
       if (m.color === 'w') el.append(h(`<div class="no">${m.moveNo}.</div>`));
       const j = this.playing ? null : this.judged(m.ply);
       const off = m.ply <= this.s.skip;
-      const cell = h(`<div class="mv ${m.ply === this.view ? 'cur' : ''} ${off ? 'off' : ''}" title="${escRaw(sanWords(m.san))}${off ? ' (telt niet mee)' : j ? ` (${CLS[j.cls].label})` : ''}">${j ? clsIcon(j.cls, 15) : ''}${esc(m.san)}</div>`);
+      const cell = h(`<div class="mv ${m.ply === this.view ? 'cur' : ''} ${off ? 'off' : ''}" title="${escRaw(sanWords(m.san))}${off ? ' (telt niet mee)' : j ? ` (${CLS[j.cls].label})` : ''}">${j ? clsIcon(j.cls, 18) : ''}<span>${esc(m.san)}</span></div>`);
       cell.addEventListener('click', () => this.goTo(m.ply));
       el.append(cell);
     }
