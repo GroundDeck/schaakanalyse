@@ -1177,19 +1177,20 @@ class ReviewView {
       const play = (t, title) => `<button type="button" class="play-line" title="${title}">${t}</button>`;
       let best = '';
       // telefoon: de beste zet staat altijd in beeld op een vaste regel onderin het vak, de reden loopt mee in de tekst
-      if (showLine && this.phone) best = `<div class="bestline one"><b>${label}</b><span class="bl-moves">${this.linkify(bestLine, this.ply)}</span>${play('Bekijk', 'Loop zelf zet voor zet door deze variant')}</div>`;
-      else if (showLine) best = `<div class="bestline"><b>${label}:</b> ${this.linkify(bestLine, this.ply)}.${why} ${play('Bekijk', 'Loop zelf zet voor zet door deze variant')}</div>`;
-      // Hoe gaat het verder? Op een telefoon is er plek voor één regel: de betere zet gaat dan voor.
+      if (showLine && !this.phone) best = `<div class="bestline"><b>${label}:</b> ${this.linkify(bestLine, this.ply)}.${why} ${play('Bekijk', 'Loop zelf zet voor zet door deze variant')}</div>`;
+      // Hoe gaat het verder?
       const after = fenAt(this.game, this.ply);
-      let follow = hide && BAD.includes(m.cls) ? [] : m.follow;
-      if (this.phone) follow = best || BAD.includes(m.cls) ? [] : follow.slice(-1);
-      const next = follow.map((f, k) => {
-        const line = this.linkify(formatLine(after, pvToSan(after, f.ucis, f.ucis.length)), this.ply);
-        const btn = `<button type="button" class="play-line" data-follow="${k}" title="Loop zelf zet voor zet door dit vervolg">Bekijk</button>`;
-        return this.phone
-          ? `<div class="bestline one"><b>${f.accepted ? 'Na slaan' : 'Vervolg'}</b><span class="bl-moves">${line}</span>${btn}</div>`
-          : `<div class="bestline"><b>${f.label}:</b> ${line} ${btn}</div>`;
-      }).join('');
+      const follow = hide && BAD.includes(m.cls) ? [] : m.follow;
+      const lineOf = f => this.linkify(formatLine(after, pvToSan(after, f.ucis, f.ucis.length)), this.ply);
+      const next = this.phone ? '' : follow.map((f, k) => `<div class="bestline"><b>${f.label}:</b> ${lineOf(f)} <button type="button" class="play-line" data-follow="${k}" title="Loop zelf zet voor zet door dit vervolg">Bekijk</button></div>`).join('');
+      // telefoon: één regel met zetten; zijn er meer reeksen, dan kies je met de knopjes erboven welke je ziet
+      const lines = !this.phone ? [] : [
+        ...(showLine ? [{ tab: label, html: this.linkify(bestLine, this.ply), fen: fenAt(this.game, this.ply - 1), ucis: bestPv.slice(0, 7) }] : []),
+        ...follow.map(f => ({ tab: f.accepted ? 'Offer aangenomen' : follow.length > 1 ? 'Niet aangenomen' : BAD.includes(m.cls) ? 'Afgestraft' : 'Vervolg', html: lineOf(f), fen: after, ucis: f.ucis })).reverse(),
+      ];
+      if (lines.length > 1) best = `<div class="line-tabs">${lines.map((l, k) => `<button type="button" data-line="${k}" aria-pressed="${!k}">${l.tab}</button>`).join('')}</div>`;
+      if (lines.length) best += `<div class="bestline one">${lines.length > 1 ? '' : `<b>${lines[0].tab}</b>`}<span class="bl-moves">${lines[0].html}</span>${play('Bekijk', 'Loop zelf zet voor zet door deze variant')}</div>`;
+      let shownLine = lines[0];
       const retryLine = this.phone && hide && BAD.includes(m.cls) ? '<div class="bestline one"><span class="bl-moves">Zie jij een betere zet?</span><button type="button" class="play-line" data-retry>Probeer opnieuw</button></div>' : '';
       const end = this.endHere();
       const endLine = end ? `<div class="end-line"><b>${esc(end.title)}</b> ${escRaw(this.endSub(end))}</div>` : '';
@@ -1197,7 +1198,15 @@ class ReviewView {
         <div class="txt">${text}${this.phone && showLine ? why : ''}</div>${best}${next}${retryLine}`);
       $('[data-retry]', coach)?.addEventListener('click', () => this.startRetry());
       $$('[data-follow]', coach).forEach(b => b.addEventListener('click', () => { const { ucis } = follow[b.dataset.follow]; this.startExplore(after, ucis[0], ucis); }));
-      $('.play-line:not([data-retry], [data-follow])', coach)?.addEventListener('click', () => this.startExplore(fenAt(this.game, this.ply - 1), bestPv[0], bestPv.slice(0, 7)));
+      $$('[data-line]', coach).forEach(b => b.addEventListener('click', () => {
+        shownLine = lines[b.dataset.line];
+        $$('[data-line]', coach).forEach(x => x.setAttribute('aria-pressed', x === b));
+        $('.bl-moves', coach).innerHTML = shownLine.html;
+      }));
+      $('.play-line:not([data-retry], [data-follow])', coach)?.addEventListener('click', () => {
+        const { fen, ucis } = shownLine || { fen: fenAt(this.game, this.ply - 1), ucis: bestPv.slice(0, 7) };
+        this.startExplore(fen, ucis[0], ucis);
+      });
       this.say(body, coach);
     }
     const actions = this.reviewActions(m);

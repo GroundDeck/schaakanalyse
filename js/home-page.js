@@ -8,6 +8,7 @@ import { parseGame } from '../lib/game.js';
 import { clsIcon, ICON, resultIcon, resultMark } from './icons.js';
 import { graphSvg } from './board-ui.js';
 import { miniBoardHtml, endPosition, lazyMiniBoards } from './mini-board.js';
+import { paintDashboard } from './dashboard.js';
 import * as aa from './auto-analyse.js';
 
 const WIDE = matchMedia('(min-width: 901px)'); // gelijk aan .games-page in css/app.css: vanaf hier staat het voorbeeld ernaast
@@ -55,6 +56,7 @@ const shell = () => `<div class="games-page">
           <a class="btn" href="#/pgn">${ICON.plus}<span>Nieuwe partij</span></a>
           <a class="btn icon-btn only-phone" href="#/instellingen" aria-label="Instellingen">${ICON.gear}</a>
         </div></div>
+      <div id="dash"></div>
       <div id="filters"></div>
       <div id="pend"></div>
       <div id="games">${skeleton(7)}</div>
@@ -84,6 +86,13 @@ export async function renderHome(app) {
   const spin = $('#refresh', app);
   spin.classList.add('busy');
   freshP.catch(() => {}).then(() => spin.classList.remove('busy'));
+  // Het dashboard heeft ook de vorige maand nodig (een week kan over de maandwisseling lopen). Eerst de eigen kopie, dan vers.
+  const dash = $('#dash', app);
+  const months = Math.max(2, monthsShown);
+  const drawDash = list => { if (dash.isConnected && list) paintDashboard(dash, list); };
+  const freshDash = freshP.then(() => store.recentGames(user, months)).catch(() => null);
+  store.cachedRecentGames(user, months).catch(() => null).then(drawDash)
+    .then(() => freshDash).then(list => { drawDash(list); if (!$('.dash', dash)) dash.hidden = true; });
   const side = $('#side', app);
   const cached = kept?.length ? kept : null;
   let games;

@@ -456,6 +456,41 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
   .games-page { grid-template-columns: minmax(0, 1fr) clamp(390px, 40vw, 760px); }
   .games-side { display: flex; flex-direction: column; gap: 18px; position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 26px 28px; background: var(--panel); }
 }
+/* klein dashboard: drie vakjes met ernaast het ratinglijntje; in een smalle kolom klapt het lijntje pas open na een tik */
+#dash { container-type: inline-size; }
+#dash[hidden] { display: none; }
+.dash { background: var(--panel); border-radius: var(--radius); padding: 5px; }
+.d-cells { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.d-cell { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; min-height: 60px; padding: 6px 10px; border: 0; border-radius: var(--radius-s); background: none; color: var(--text); font: inherit; text-align: left; line-height: 1.2; cursor: pointer; }
+.d-cell:hover { background: var(--panel-2); }
+.d-cell small { color: var(--text-3); font-size: 12px; white-space: nowrap; }
+.d-diff .rdiff { font-size: 18px; }
+.d-more { display: none; padding: 6px 10px 8px; }
+.dash.open .d-more { display: block; }
+.dash.open .d-cell[aria-pressed="true"] { background: var(--panel-3); }
+.d-sum { display: flex; align-items: center; gap: 10px; color: var(--text-3); min-height: 24px; }
+.d-sum b { color: var(--text); }
+.d-sum select { min-height: 28px; padding: 2px 8px; font-size: 13px; }
+.d-plot { position: relative; height: 56px; margin: 6px 5px; touch-action: pan-y; cursor: crosshair; }
+.d-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.d-plot polyline { fill: none; stroke: var(--text-2); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.d-plot .d-base { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.d-dot { position: absolute; width: 9px; height: 9px; margin: -4.5px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 2px var(--panel); pointer-events: none; }
+.d-ends { display: flex; justify-content: space-between; gap: 10px; color: var(--text-3); line-height: 18px; }
+.d-ends .d-tip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-ends b { color: var(--text); }
+.d-none { padding: 14px 0; }
+@container (min-width: 560px) {
+  .dash { display: grid; grid-template-columns: 330px minmax(0, 1fr); align-items: center; }
+  .d-more { display: block; padding: 4px 12px; }
+  .d-cell { min-height: 92px; justify-content: center; gap: 3px; }
+  .d-diff .rdiff { font-size: 23px; }
+  .d-cell[aria-pressed="true"] { background: var(--panel-3); }
+  .d-plot { height: 42px; }
+}
+/* alvast de juiste hoogte, zodat de partijen niet verspringen als de cijfers binnenkomen */
+#dash { min-height: 72px; }
+@media (min-width: 1190px), (min-width: 620px) and (max-width: 900px) { #dash { min-height: 118px; } }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; }
 .f-search { flex: 1 1 200px; min-width: 0; display: flex; align-items: center; position: relative; }
 .f-search svg { position: absolute; left: 14px; width: 19px; height: 19px; color: var(--text-3); pointer-events: none; }
@@ -825,6 +860,10 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
   .analysis .verdict .more-text { align-self: flex-end; border: 0; background: none; padding: 0 0 0 12px; font: inherit; font-size: 13px; line-height: 1.2; font-weight: 700; color: var(--b-link2); }
   .analysis .verdict .bestline { flex: none; display: flex; align-items: center; gap: 8px; margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--b-line); }
   .analysis .verdict .bestline b { flex: none; }
+  .analysis .verdict .line-tabs { flex: none; display: flex; gap: 6px; margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--b-line); }
+  .analysis .verdict .line-tabs button { flex: 1; min-height: 30px; border: 0; border-radius: 8px; background: none; box-shadow: inset 0 0 0 1px var(--b-line); color: inherit; font: inherit; font-size: 13px; font-weight: 600; }
+  .analysis .verdict .line-tabs button[aria-pressed="true"] { background: var(--b-chip); box-shadow: none; color: var(--b-link2); }
+  .analysis .verdict .line-tabs + .bestline { border-top: 0; margin-top: 0; }
   .analysis .verdict .bl-moves { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .analysis .verdict .play-line { flex: none; padding: 5px 10px; }
   .analysis .verdict .retry-msg { padding: 8px 10px; }
@@ -878,6 +917,13 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
 }
 @media (max-width: 600px) and (max-device-height: 700px) {
   .analysis .verdict { height: 112px; } /* heel klein scherm (iPhone SE): de zettenstrook valt achter de knoppen */
+  /* keuze tussen reeksen: knopjes en Bekijk op één regel, de zetten zie je na Bekijk */
+  .analysis .verdict .bubble { position: relative; }
+  .analysis .verdict .line-tabs { padding: 0 78px 0 0; margin-top: auto; border-top: 0; }
+  .analysis .verdict .bubble:has(.line-tabs) .more-text { position: absolute; top: 38px; right: 12px; background: var(--b-bg); }
+  .analysis .verdict .line-tabs button { font-size: 12px; padding: 0 4px; }
+  .analysis .verdict .line-tabs + .bestline { position: absolute; right: 12px; bottom: 8px; padding: 0; }
+  .analysis .verdict .line-tabs + .bestline .bl-moves { display: none; }
 }
 
 /* ---------- smal scherm: startpagina, inzichten, training ---------- */
