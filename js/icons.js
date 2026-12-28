@@ -61,7 +61,7 @@ export const ICON = {
   flag: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 3h2v1h12l-3 4.5L19 13H7v8H5z"/></svg>',
   play: line('M7 5v14l12-7z'),
   flip: line('M7 4v14M3 8l4-4 4 4M17 20V6M13 16l4 4 4-4'),
-  overview: line('M4 6h16M4 12h16M4 18h16'),
+  overview: line('M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM9 17v-3M12 17v-6M15 17v-2'),
   back: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   coach: '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="31" fill="#8fce5c"/><path fill="#fff" d="M32 12a8 8 0 0 1 5 14.2c2.6 1.6 4.4 4.3 4.6 7.8H22.4c.2-3.5 2-6.2 4.6-7.8A8 8 0 0 1 32 12zM24 37h16l3 11H21zM17 50h30v4H17z"/></svg>',
   star: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2l3 6.5 7 .8-5.2 4.8 1.4 7L12 17.6 5.8 21l1.4-7L2 9.3l7-.8z"/></svg>',

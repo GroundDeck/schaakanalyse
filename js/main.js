@@ -1,13 +1,13 @@
 // Router + welkom + inzichten + nieuwe partij + uitleg.
 import * as store from './store.js';
 import { renderReview, cleanupReview } from './review-page.js';
-import { renderTraining, cleanupTraining } from './training-page.js';
+import { renderTraining, cleanupTraining, warmTraining } from './training-page.js';
 import { renderLive, cleanupLive } from './live-page.js';
 import { renderOpenings, cleanupOpenings } from './openings-page.js';
 import { renderHome } from './home-page.js';
 import { renderSettings } from './settings-page.js';
 import { PIECE_SYMBOLS } from './piece-icons.js';
-import { $, $$, h, esc } from './util.js';
+import { $, $$, h, esc, waitPage, skeleton } from './util.js';
 import { CLS, TAG_LABEL } from '../lib/review.js';
 import { clsIcon, ICON } from './icons.js';
 import * as aa from './auto-analyse.js';
@@ -48,7 +48,10 @@ async function route() {
     a.classList.toggle('active', a.dataset.nav === page);
     if (a.dataset.nav === page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
-  window.scrollTo(0, 0);
+  // pagina's die op gegevens wachten, gaan zelf naar boven zodra ze er staan (waitPage in js/util.js)
+  app.pageTurn = null;
+  app.toTop = !parts[0] || ['training', 'openingen', 'inzichten', 'briljant'].includes(parts[0]);
+  if (!app.toTop) window.scrollTo(0, 0);
   cleanupLive();
   if (parts[0] === 'game' && parts[1]) { cleanupTraining(); cleanupOpenings(); return renderReview(app, decodeURIComponent(parts[1]), params); }
   cleanupReview();
@@ -110,7 +113,7 @@ async function renderWelcome() {
 
 // ---------- inzichten ----------
 async function renderInsights() {
-  app.innerHTML = '<div class="home"><h1>Inzichten</h1><div class="muted">Laden…</div></div>';
+  const current = waitPage(app, `<div class="home"><h1>Inzichten</h1><div class="muted">Laden…</div>${skeleton(4)}</div>`);
   const all = (await store.allAnalyses()).filter(a => a.playerColor);
   const items = all.map(a => {
     const pc = a.playerColor;
@@ -122,6 +125,8 @@ async function renderInsights() {
       opening: a.opening || a.review?.opening?.name || null,
     };
   }).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  if (!current()) return;
+  app.innerHTML = '<div class="home"></div>';
   const root = $('.home');
   if (!items.length) {
     root.innerHTML = '<h1>Inzichten</h1><div class="card">Nog geen geanalyseerde partijen. Analyseer eerst een paar partijen.</div>';
@@ -200,3 +205,8 @@ window.addEventListener('hashchange', route);
 initInfo();
 route();
 aa.startAuto();
+// Zodra het rustig is alvast de training klaarzetten, dan opent die pagina zonder wachten.
+const warm = () => (window.requestIdleCallback || (f => setTimeout(f, 200)))(() => warmTraining());
+setTimeout(warm, 2500);
+// Oude samenvattingen zijn op de achtergrond bijgewerkt: de cijfers op deze pagina kloppen nu pas helemaal.
+store.onUpgraded(() => { if (location.hash.startsWith('#/inzichten')) renderInsights(); warm(); });

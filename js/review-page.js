@@ -467,7 +467,8 @@ class ReviewView {
       const delay = `${-Math.round(elapsed)}ms`;
       const glyph = { brilliant: '!!', great: '!', tricky: '!?' }[m.cls] || '';
       const sqEl = h(`<div class="cel-square"><span>${glyph}</span></div>`);
-      Object.assign(sqEl.style, { left: `${col * 12.5}%`, top: `${row * 12.5}%`, '--cel': CLS[m.cls].color, animationDelay: delay });
+      Object.assign(sqEl.style, { left: `${col * 12.5}%`, top: `${row * 12.5}%`, animationDelay: delay });
+      sqEl.style.setProperty('--cel', CLS[m.cls].color);
       sqEl.firstChild.style.animationDelay = delay;
       const label = h(`<div class="cel-label ${col >= 6 ? 'left' : ''}">${CLS[m.cls].label}!</div>`);
       Object.assign(label.style, { left: `${(col >= 6 ? col : col + 1) * 12.5}%`, top: `${row * 12.5}%`, color: CLS[m.cls].color, animationDelay: delay });
@@ -541,7 +542,7 @@ class ReviewView {
       if (this.play) {
         const mine = c === this.play.userColor;
         const name = mine ? (store.setting('user') || 'Jij') : `Computer (${this.play.level.label})`;
-        return `<div class="avatar ${mine ? c : 'bot'}">${mine ? escRaw(name.slice(0, 2).toUpperCase()) : ICON.bot}</div><span class="name">${escRaw(name)}</span>${mine ? '<span class="rating">(jij)</span>' : ''}${md}
+        return `<div class="avatar ${mine ? c : 'bot'}">${mine ? escRaw(name.slice(0, 2).toUpperCase()) : ICON.bot}</div><span class="name">${escRaw(name)}</span>${mine ? '<span class="you-tag">jij</span>' : ''}${md}
           ${turn === c && !this.play.over ? `<span class="clock active turn">${mine ? 'aan zet' : this.play.thinking ? 'denkt…' : 'aan zet'}</span>` : ''}`;
       }
       const p = c === 'w' ? this.a.white : this.a.black;
@@ -551,7 +552,7 @@ class ReviewView {
         if (mv.color === c && mv.clock !== null) { clock = mv.clock; break; }
       }
       return `<div class="avatar ${c}">${escRaw((p?.name || '?').slice(0, 2).toUpperCase())}</div>
-        <span class="name">${escRaw(p?.name || (c === 'w' ? 'Wit' : 'Zwart'))}</span>
+        <span class="name">${escRaw(p?.name || (c === 'w' ? 'Wit' : 'Zwart'))}</span>${c === this.a.playerColor ? '<span class="you-tag">jij</span>' : ''}
         ${p?.rating ? `<span class="rating">(${escRaw(p.rating)})</span>` : ''}${md}
         ${clock !== null && clock !== undefined ? `<span class="clock ${turn === c ? 'active' : ''}">${fmtClock(clock)}</span>` : ''}`;
     };
@@ -974,7 +975,7 @@ class ReviewView {
       return `<tr class="cls-row ${a + b === 0 ? 'zero' : 'can-open'}" ${a + b ? `data-cls="${k}"` : ''} title="${escRaw(CLS_HELP[k])}"><td class="label" style="color:${CLS[k].color}">${a + b ? `<button type="button" aria-expanded="false">${CLS[k].label}${ICON.back}</button>` : CLS[k].label}</td><td class="cnt" style="color:${a ? CLS[k].color : ''}">${a}</td><td class="ic">${clsIcon(k, 22)}</td><td class="cnt" style="color:${b ? CLS[k].color : ''}">${b}</td></tr>`;
     }).join('');
     const table = h(`<table class="acc-table">
-      <tr><td class="label">Spelers</td><td class="pname">${this.playerName('w')}</td><td></td><td class="pname">${this.playerName('b')}</td></tr>
+      <tr><td class="label">Spelers</td>${['w', 'b'].map(c => `<td class="pname">${c === this.a.playerColor ? '<span class="you-tag">jij</span>' : this.playerName(c)}<small>${c === 'w' ? 'wit' : 'zwart'}</small></td>`).join('<td></td>')}</tr>
       <tr><td class="label">Nauwkeurigheid ${info('accuracy')}</td><td><span class="acc-box w">${sw.accuracy ?? '–'}</span></td><td></td><td><span class="acc-box b">${sb.accuracy ?? '–'}</span></td></tr>
       <tr><td colspan="4"><div class="sep"></div></td></tr>
       ${rows}
@@ -1264,7 +1265,7 @@ class ReviewView {
 
   graph(height, width = 392) {
     return graphSvg(this.review, {
-      width, height, ply: this.explore || this.retry ? null : this.ply,
+      width, height, ply: this.explore || this.retry ? null : this.ply, me: this.a.playerColor, game: this.game,
       onPick: i => { if (this.mode === 'summary') this.mode = 'review'; this.goTo(i); },
     });
   }

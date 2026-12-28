@@ -1,7 +1,7 @@
 // Puzzels op je eigen niveau: per thema of door elkaar, en een snelle ronde op tijd.
 import { Chess } from '../vendor/chess.js';
 import * as store from './store.js';
-import { $, $$, h, esc as escRaw, figHtml as esc, pieceIcons } from './util.js';
+import { $, $$, h, esc as escRaw, figHtml as esc, pieceIcons, waitPage, skeleton } from './util.js';
 import { ICON } from './icons.js';
 import { THEMES, mainTheme, readPuzzles, startRating, nextRating, pickPuzzle, roundRating } from '../lib/puzzles.js';
 import { explainCandidate } from '../lib/explain-move.js';
@@ -37,16 +37,15 @@ export function cleanupPuzzles() {
 }
 
 export async function renderPuzzles(root, what) {
-  root.innerHTML = '<div class="home"><h1>Puzzels</h1><div class="muted" id="pz-status">Laden…</div></div>';
-  const status = $('#pz-status', root);
+  const current = waitPage(root, `<div class="home"><h1>Puzzels</h1><div class="muted">Laden…</div>${skeleton(4)}</div>`);
   let list, prog;
   try {
     [list, prog] = await Promise.all([puzzles(), progress()]);
   } catch (e) {
-    status.innerHTML = `<div class="err">Kon de puzzels niet laden: ${escRaw(e.message)}</div>`;
+    if (current()) root.innerHTML = `<div class="home"><h1>Puzzels</h1><div class="err">Kon de puzzels niet laden: ${escRaw(e.message)}</div></div>`;
     return;
   }
-  if (!status.isConnected) return; // intussen al naar een andere pagina
+  if (!current()) return; // intussen al naar een andere pagina
   const round = /^ronde-(\d+)$/.exec(what || '');
   if (round) active = new PuzzleSession(root, list, prog, { minutes: +round[1] });
   else if (what === 'mix' || THEMES[what]) active = new PuzzleSession(root, what === 'mix' ? list : list.filter(p => p.themes.includes(what)), prog, { theme: what });

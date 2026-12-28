@@ -4,7 +4,7 @@ import { Chessground } from '../vendor/chessground.js';
 import { attachArrows } from './arrows.js';
 import { Chess } from '../vendor/chess.js';
 import * as store from './store.js';
-import { $, $$, h, esc as escRaw, figHtml as esc } from './util.js';
+import { $, $$, h, esc as escRaw, figHtml as esc, waitPage, skeleton } from './util.js';
 import { ICON, clsIcon } from './icons.js';
 import { CLS, BAD } from '../lib/review.js';
 import { fenKey } from '../lib/game.js';
@@ -30,26 +30,28 @@ function buildData(analyses, openings, extra = []) {
 
 export async function renderOpenings(root, params) {
   cleanupOpenings();
-  root.innerHTML = '<div class="home"><h1>Openingen</h1><div class="muted" id="op-status">Je partijen laden…</div></div>';
+  const current = waitPage(root, `<div class="home"><h1>Openingen</h1><div class="muted">Je partijen laden…</div>${skeleton(4)}</div>`);
+  const user = store.setting('user');
   let analyses;
   let openings;
+  let kept; // de bewaarde lijst van de vorige keer: dan kloppen de getallen meteen (bijna)
   try {
-    [analyses, openings] = await Promise.all([store.fullAnalyses(), store.openings()]);
+    [analyses, openings, kept] = await Promise.all([store.fullAnalyses(), store.openings(),
+      extraGames || !user ? null : store.cachedRecentGames(user, 3).catch(() => null)]);
   } catch (e) {
-    root.innerHTML = `<div class="home"><h1>Openingen</h1><div class="err">Kon je partijen niet laden: ${esc(e.message)}</div></div>`;
+    if (current()) root.innerHTML = `<div class="home"><h1>Openingen</h1><div class="err">Kon je partijen niet laden: ${esc(e.message)}</div></div>`;
     return;
   }
-  if (!$('#op-status', root)) return;
-  const data = buildData(analyses, openings, extraGames || []);
+  if (!current()) return;
+  const data = buildData(analyses, openings, extraGames || kept || []);
   const color = params.get('c') === 'b' ? 'b' : params.get('c') === 'w' ? 'w' : (data.stats.w.games >= data.stats.b.games ? 'w' : 'b');
   const path = (params.get('p') || '').split(',').filter(Boolean);
   const view = active = new OpeningsView(root, data, color, path);
   // Ook partijen die (nog) niet geanalyseerd zijn tellen mee voor de resultaten: op de achtergrond ophalen.
-  const user = store.setting('user');
   if (extraGames === null && user) {
     store.recentGames(user, 3, 0, 40000)
       .then(list => { extraGames = list; })
-      .catch(() => { extraGames = []; })
+      .catch(() => { extraGames = kept || []; })
       .then(() => { if (active === view) view.setData(buildData(analyses, openings, extraGames)); });
   }
 }

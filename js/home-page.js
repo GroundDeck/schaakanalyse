@@ -1,6 +1,6 @@
 // Startpagina: je partijen als kaarten met de eindstelling, en op een breed scherm een voorbeeld ernaast.
 import * as store from './store.js';
-import { $, $$, h, esc, fmtDate, figHtml } from './util.js';
+import { $, $$, h, esc, fmtDate, figHtml, waitPage, skeleton } from './util.js';
 import { CLS, CLS_ORDER, SPECIAL, reviewGame } from '../lib/review.js';
 import { reviewOptions } from '../lib/analyse-game.js';
 import { parseGame } from '../lib/game.js';
@@ -14,6 +14,7 @@ const KEY_MOMENTS = ['blunder', 'mistake', 'miss', ...SPECIAL];
 
 let monthsShown = 1;
 let homeLoadedAt = 0;
+let fromGame = 0; // scrollstand van de lijst toen je een partij opende: bij terugkomst sta je weer daar
 let selected = null; // id van de partij in het voorbeeld (blijft staan als je terugkomt)
 // zoeken en filters (blijven staan als de lijst opnieuw getekend wordt)
 const NO_FILTER = { q: '', result: '', speed: '', color: '', moves: '' };
@@ -45,10 +46,7 @@ function dayOf(iso) {
   return fmtDate(iso);
 }
 
-export async function renderHome(app) {
-  const user = store.setting('user');
-  homeLoadedAt = Date.now();
-  app.innerHTML = `<div class="games-page">
+const shell = () => `<div class="games-page">
     <div class="games-main">
       <div class="home-head"><h1>Partijen</h1>
         <div class="home-tools">
@@ -58,23 +56,37 @@ export async function renderHome(app) {
         </div></div>
       <div id="filters"></div>
       <div id="pend"></div>
-      <div id="games"><div class="muted">Partijen laden…</div></div>
+      <div id="games">${skeleton(7)}</div>
     </div>
     <aside class="games-side" id="side" aria-label="Voorbeeld van de gekozen partij"></aside>
   </div>`;
+
+export async function renderHome(app) {
+  const user = store.setting('user');
+  homeLoadedAt = Date.now();
+  const current = waitPage(app, shell());
+  // Eerst de eigen kopie van de vorige keer tonen (meteen), en ondertussen bij chess.com verversen.
+  const freshP = store.recentGames(user, monthsShown, 0, 45000, true);
+  freshP.catch(() => {});
+  const doneP = store.allAnalyses().then(list => new Map(list.map(a => [a.id, a])));
+  let done = new Map();
+  let ready = false; // zijn de analyses gelezen? Bij heel veel partijen verschijnt de lijst er alvast zonder
+  const [kept] = await Promise.all([
+    store.cachedRecentGames(user, monthsShown).catch(() => null),
+    Promise.race([doneP.then(m => { done = m; ready = true; }), new Promise(r => setTimeout(r, 400))]),
+  ]);
+  if (!current()) return; // intussen al naar een andere pagina
+  app.innerHTML = shell();
   $('#refresh', app).addEventListener('click', () => refreshHome(app));
   const box = $('#games', app);
   const pend = $('#pend', app);
+  const spin = $('#refresh', app);
+  spin.classList.add('busy');
+  freshP.catch(() => {}).then(() => spin.classList.remove('busy'));
   const side = $('#side', app);
-  let games, done;
-  // Eerst de eigen kopie van de vorige keer tonen (meteen), en ondertussen bij chess.com verversen.
-  const freshP = store.recentGames(user, monthsShown);
-  freshP.catch(() => {});
-  let cached = null;
+  const cached = kept?.length ? kept : null;
+  let games;
   try {
-    const [c, analyses] = await Promise.all([store.cachedRecentGames(user, monthsShown).catch(() => null), store.allAnalyses()]);
-    done = new Map(analyses.map(a => [a.id, a]));
-    cached = c?.length ? c : null;
     games = cached || await freshP;
   } catch (e) {
     box.innerHTML = `<div class="err">Kon je partijen niet laden: ${esc(e.message)}</div><div style="margin-top:10px"><button class="btn" id="retry">Opnieuw proberen</button></div>`;
@@ -84,6 +96,17 @@ export async function renderHome(app) {
   if (!box.isConnected) return; // intussen al naar een andere pagina
   if (!games.length) { box.innerHTML = '<div class="muted">Geen partijen gevonden.</div>'; return; }
 
+  // Een partij die je via de extensie opende, kan al geanalyseerd zijn voordat hij in je eigen lijst bij chess.com staat
+  // (hij is dan bij je tegenstander gevonden): die zetten we er zelf bij.
+  const withAnalysed = list => {
+    const have = new Set(list.map(g => g.id));
+    const since = list.at(-1)?.endTime || 0;
+    const extra = [...done.values()].filter(a => a.source === 'chess.com' && a.pgn && !have.has(a.id) && a.endTime > since
+      && (a.playerColor === 'w' ? a.white : a.playerColor === 'b' ? a.black : null)?.name?.toLowerCase() === user.toLowerCase());
+    return extra.length ? [...list, ...extra].sort((a, b) => b.endTime - a.endTime) : list;
+  };
+  games = withAnalysed(games);
+
   const byId = id => games.find(g => g.id === id);
   const urlOf = (g, ply = null) => `#/game/${g.id}?u=${encodeURIComponent(user)}${ply ? `&ply=${ply}` : ''}`;
   const accOf = (g, pc) => {
@@ -92,8 +115,12 @@ export async function renderHome(app) {
     const v = a.review?.summary?.[pc]?.accuracy ?? a.accuracy?.[pc] ?? (a.playerColor === pc ? a.playerAccuracy : null) ?? null;
     return v === null ? null : Math.round(v);
   };
-  const accBar = (g, acc) => `<b class="g-acc">${acc}%</b><span class="g-bar ${g.outcome}"><span style="width:${acc}%"></span></span>`;
+  const accBar = (g, acc) => {
+    const opp = accOf(g, g.playerColor === 'w' ? 'b' : 'w');
+    return `<span class="g-acc"><b>${acc}%</b> jij</span><span class="g-bar ${g.outcome}"><span style="width:${acc}%"></span></span>${opp === null ? '' : `<span class="g-opp">${opp}% tegenstander</span>`}`;
+  };
   const status = (g, s) => {
+    if (!ready) return '<span class="g-wait"></span>';
     const acc = accOf(g, g.playerColor);
     if (done.has(g.id)) return acc === null ? '<span class="muted small">Geanalyseerd</span>' : accBar(g, acc);
     if (s.current?.id === g.id) {
@@ -106,21 +133,23 @@ export async function renderHome(app) {
     if (s.running && aa.isAnalysable(g)) return now('Analyseer');
     return '<span class="muted small">Nog niet geanalyseerd</span>';
   };
+  const youHad = c => (c ? `<span class="you-had ${c}">jij had ${c === 'w' ? 'wit' : 'zwart'}</span>` : '');
   const cardHtml = (g, s) => {
     const opp = opponentOf(g);
     const opening = openingOf(g, done.get(g.id));
     return `<div class="g-card${g.id === selected ? ' sel' : ''}" data-id="${g.id}">
       <div class="g-board"><div class="mini" data-mini="${g.id}"></div>${resultIcon(g.outcome)}</div>
       <div class="g-info">
-        <a class="g-name" href="${urlOf(g)}"><span>${esc(opp.name)}</span><span class="colordot ${g.playerColor || 'w'}" title="Jij had ${g.playerColor === 'b' ? 'zwart' : 'wit'}"></span></a>
+        <a class="g-name" href="${urlOf(g)}"><small>tegen</small> ${esc(opp.name)}</a>
         <span class="g-line">${opening ? esc(opening) : esc(g.howNl)}</span>
-        <span class="g-line">${dayOf(g.date)}</span>
-        <div class="g-st">${status(g, s)}</div>
-      </div></div>`;
+        <span class="g-line">${youHad(g.playerColor)}${dayOf(g.date)}</span>
+      </div>
+      <div class="g-st">${status(g, s)}</div></div>`;
   };
 
   // ---------- balk: nog te analyseren / bezig ----------
   const paintPend = s => {
+    if (!ready) return;
     const todo = games.filter(g => !done.has(g.id) && aa.isAnalysable(g));
     if (s.running) {
       const cur = s.current;
@@ -156,6 +185,7 @@ export async function renderHome(app) {
         <div class="s-text">
           <div class="s-title">${resultIcon(g.outcome)}<h2>${TITLE[g.outcome] || 'Partij tegen'} ${esc(opponentOf(g).name)}</h2></div>
           <div class="muted">${esc(g.howNl ? g.howNl[0].toUpperCase() + g.howNl.slice(1) : 'Afgelopen')} na ${movesOf(g)} zetten${opening ? `, ${esc(opening)}` : ''}</div>
+          <div>${youHad(g.playerColor)}</div>
           ${a ? `<div class="s-acc"><div><b>${acc(pc)}</b><span>jij</span></div><div class="muted"><b>${acc(other)}</b><span>${esc(opponentOf(g).name)}</span></div></div>` : `<div class="muted small">Tegenstander: rating ${esc(opponentOf(g).rating ?? '?')}</div>`}
         </div></div>
       <div id="s-more"></div>
@@ -166,7 +196,7 @@ export async function renderHome(app) {
       const game = parseGame(a.pgn);
       const review = reviewGame(game, a.positions, reviewOptions(a, game, {}));
       const go = ply => { location.hash = urlOf(g, ply); };
-      more.append(graphSvg(review, { width: more.clientWidth, height: 84, onPick: i => go(Math.max(1, i)) }));
+      more.append(graphSvg(review, { width: more.clientWidth, height: 84, me: pc, game, onPick: i => go(Math.max(1, i)) }));
     } catch (e) { console.warn('voorbeeldgrafiek', e); }
     const counts = a.review.summary?.[pc]?.counts || {};
     more.append(h(`<div class="s-counts">${CLS_ORDER.filter(k => counts[k]).map(k => `<span title="${CLS[k].label}">${clsIcon(k, 22)}${counts[k]}</span>`).join('')}</div>`));
@@ -270,17 +300,10 @@ export async function renderHome(app) {
     e.preventDefault();
     // met een voorbeeld ernaast: eerst kiezen, nog een keer klikken = openen
     if (WIDE.matches && g.id !== selected) select(g.id);
-    else location.hash = urlOf(g);
+    else { fromGame = window.scrollY; location.hash = urlOf(g); }
   });
-  paintFilters();
-  paint();
-  const onWide = () => { if (box.isConnected) paintSide(); else WIDE.removeEventListener('change', onWide); };
-  WIDE.addEventListener('change', onWide);
-  // live bijwerken terwijl er op de achtergrond geanalyseerd wordt
-  const unsub = aa.onChange(s => {
-    if (!box.isConnected) { unsub(); return; }
-    if (s.saved) done.set(s.saved.id, s.saved);
-    // alleen de stand per kaart bijwerken (de hele lijst opnieuw tekenen zou je scrollpositie/klik verstoren)
+  // de stand per kaart bijwerken zonder de hele lijst opnieuw te tekenen (dat zou je scrollpositie of klik verstoren)
+  const paintStatus = s => {
     for (const card of $$('.g-card', box)) {
       const g = byId(card.dataset.id);
       if (!g) continue;
@@ -288,6 +311,23 @@ export async function renderHome(app) {
       const st = $('.g-st', card);
       if (st.dataset.html !== html) { st.dataset.html = html; st.innerHTML = html; }
     }
+  };
+  paintFilters();
+  paint();
+  if (fromGame) { window.scrollTo(0, fromGame); fromGame = 0; }
+  if (!ready) doneP.then(m => { if (!box.isConnected) return; done = m; ready = true; games = withAnalysed(games); paint(); });
+  const offUpgrade = store.onUpgraded(async () => {
+    offUpgrade();
+    const m = new Map((await store.allAnalyses()).map(a => [a.id, a]));
+    if (box.isConnected) { done = m; paintStatus(aa.state()); paintSide(); }
+  });
+  const onWide = () => { if (box.isConnected) paintSide(); else WIDE.removeEventListener('change', onWide); };
+  WIDE.addEventListener('change', onWide);
+  // live bijwerken terwijl er op de achtergrond geanalyseerd wordt
+  const unsub = aa.onChange(s => {
+    if (!box.isConnected) { unsub(); return; }
+    if (s.saved) done.set(s.saved.id, s.saved);
+    paintStatus(s);
     if (s.saved?.id === selected) paintSide();
     paintPend(s);
   });
@@ -295,6 +335,7 @@ export async function renderHome(app) {
   if (cached) {
     freshP.then(fresh => {
       if (!box.isConnected || !fresh.length) return;
+      fresh = withAnalysed(fresh);
       const key = list => list.map(g => `${g.id}:${g.outcome}`).join();
       if (key(fresh) === key(games)) return;
       if (selected === games[0]?.id) selected = null; // stond je op de nieuwste, dan nu weer op de nieuwste

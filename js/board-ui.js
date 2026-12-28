@@ -2,7 +2,8 @@
 // Gebruikt door de reviewpagina en het live bord.
 import { fmtEval, winPct, CLS, BAD, SPECIAL } from '../lib/review.js';
 import { clsIcon } from './icons.js';
-import { $, h } from './util.js';
+import { $, h, figHtml } from './util.js';
+import { miniBoardHtml } from './mini-board.js';
 
 export const PREVIEW_BLUE = '#5c8bb0';
 export const BRUSHES = {
@@ -71,27 +72,86 @@ export function hexA(hex, a) {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 }
 
-// Verloop van de partij: hoe meer wit, hoe beter wit staat. Stippen = bijzondere zetten en fouten.
-// Op de echte pixelmaat (anders worden de stippen uitgerekt tot ovalen). ply = null: geen streep bij de huidige zet.
-export function graphSvg(review, { width, height, ply = null, onPick }) {
+// Grafiek van de partij. De spiegeling volgt het bord: jouw kleur (`me`) staat onderin, net als bij de evaluatiebalk.
+// Aanwijzen met de muis of slepen met een vinger laat eerst zien naar welke zet je gaat; klikken of loslaten gaat erheen.
+export function graphSvg(review, { width, height, ply = null, me = null, game = null, onPick }) {
   const W = Math.max(200, Math.round(width));
   const H = Math.round(height);
   const { wps, moves } = review;
   const n = wps.length - 1 || 1;
   const x = i => (i / n) * W;
-  const y = wp => H - (wp / 100) * H;
+  const black = me === 'b';
+  const y = wp => (black ? (wp / 100) * H : H - (wp / 100) * H);
   const dotY = wp => Math.max(5, Math.min(H - 5, y(wp))); // een stip aan de rand helemaal in beeld houden
   const pts = wps.map((wp, i) => `${x(i).toFixed(1)},${y(wp).toFixed(1)}`).join(' ');
-  const dots = moves.map((m, i) => ([...BAD, ...SPECIAL].includes(m.cls) && m.cls !== 'inaccuracy'
-    ? `<circle cx="${x(i + 1).toFixed(1)}" cy="${dotY(wps[i + 1]).toFixed(1)}" r="4" fill="${CLS[m.cls].color}" stroke="#262522" stroke-width="1"/>` : '')).join('');
+  const special = m => [...BAD, ...SPECIAL].includes(m.cls) && m.cls !== 'inaccuracy';
+  const dots = moves.map((m, i) => (special(m)
+    ? `<circle cx="${x(i + 1).toFixed(1)}" cy="${dotY(wps[i + 1]).toFixed(1)}" r="4.5" fill="${CLS[m.cls].color}" stroke="#262522" stroke-width="1.5"/>` : '')).join('');
   const cur = ply === null ? '' : `<line x1="${x(ply)}" x2="${x(ply)}" y1="0" y2="${H}" stroke="#5f9b34" stroke-width="2"/>`;
-  const svg = h(`<svg class="graph" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" height="${H}" role="img" aria-label="Verloop van de partij">
-    <polygon points="0,${H} ${pts} ${W},${H}" fill="#e9e5db"/>
+  const white = black ? 0 : H; // de rand waar wit staat
+  const box = h(`<div class="graph-box"><svg class="graph" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" height="${H}" role="img" aria-label="Verloop van de partij">
+    <polygon points="0,${white} ${pts} ${W},${white}" fill="#e9e5db"/>
     <line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="#888" stroke-width="1" stroke-dasharray="3 3" opacity=".6"/>
-    ${cur}${dots}</svg>`);
-  svg.addEventListener('click', e => {
+    ${cur}${dots}</svg><div class="graph-at hidden"><i></i></div><div class="graph-tip hidden"></div></div>`);
+  const svg = box.firstElementChild;
+  const at = $('.graph-at', box);
+  const tip = $('.graph-tip', box);
+  let shown = -1;
+
+  // De zet onder de aanwijzer; vlak bij een gekleurde stip wint die stip
+  const plyAt = e => {
     const rect = svg.getBoundingClientRect();
-    onPick(Math.round(((e.clientX - rect.left) / rect.width) * n));
+    const px = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+    const step = rect.width / n;
+    const i = Math.round(px / step);
+    let best = i;
+    let dist = e.pointerType === 'mouse' ? 6 : 13;
+    moves.forEach((m, k) => {
+      const d = Math.abs((k + 1) * step - px);
+      if (special(m) && d < dist) { best = k + 1; dist = d; }
+    });
+    return best;
+  };
+  const hide = () => { shown = -1; at.classList.add('hidden'); tip.classList.add('hidden'); };
+  const show = i => {
+    if (i === shown) return;
+    shown = i;
+    const m = moves[i - 1];
+    const gm = game?.moves?.[i - 1];
+    const fen = gm?.fenAfter || (i === 0 ? game?.moves?.[0]?.fenBefore : null);
+    at.style.left = tip.style.left = `${(i / n) * 100}%`;
+    at.firstChild.style.top = `${dotY(wps[i])}px`;
+    at.firstChild.style.background = m ? CLS[m.cls]?.color : '#fff';
+    tip.innerHTML = `${fen ? `<div class="mini">${miniBoardHtml(fen, { orientation: black ? 'black' : 'white', lastMove: gm ? [gm.from, gm.to] : [] })}</div>` : ''}
+      <div class="gt-text">${m ? `${clsIcon(m.cls, 20)}<b>${figHtml(`${m.moveNo}${m.color === 'w' ? '.' : '...'} ${m.san}`)}</b>` : '<b>Begin</b>'}</div>`;
+    at.classList.remove('hidden');
+    tip.classList.remove('hidden');
+    // binnen de grafiek houden, ook aan de randen
+    const half = tip.offsetWidth / 2;
+    const px = (i / n) * box.clientWidth;
+    tip.style.left = `${Math.max(half, Math.min(box.clientWidth - half, px))}px`;
+  };
+  const inside = e => { const r = svg.getBoundingClientRect(); return e.clientY > r.top - 24 && e.clientY < r.bottom + 24; };
+  let held = false; // een vinger die op de grafiek begon
+  svg.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse') return;
+    held = true;
+    svg.setPointerCapture(e.pointerId);
+    show(plyAt(e));
   });
-  return svg;
+  svg.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse' && !held) return;
+    if (inside(e)) show(plyAt(e)); else hide(); // wegslepen = toch niet
+  });
+  svg.addEventListener('pointerup', e => {
+    if (e.pointerType === 'mouse' ? e.button !== 0 : !held) return;
+    held = false;
+    const ok = inside(e);
+    const i = plyAt(e);
+    hide();
+    if (ok) onPick(i);
+  });
+  svg.addEventListener('pointercancel', () => { held = false; hide(); });
+  svg.addEventListener('pointerleave', () => { if (!held) hide(); });
+  return box;
 }

@@ -64,41 +64,88 @@ export async function getAnalysis(id) {
 
 export async function saveAnalysis(a) {
   await idb('readwrite', s => s.put(a)).catch(e => console.warn('IndexedDB', e));
+  mem?.then(m => m.set(a.id, a));
+  tabs?.postMessage('changed');
   if (await server()) {
     fetch('/api/analyses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(a) }).catch(() => {});
   }
 }
 
-// Samenvattingen die met een oudere classificatie zijn gemaakt één keer opnieuw berekenen (uit de bewaarde
-// engine-lijnen, dus snel) en opslaan, zodat overzichten en inzichten met de nieuwe indeling kloppen.
-async function upgradeReviews(list) {
-  if (!list.some(a => a.positions && a.review?.v !== REVIEW_VERSION)) return list;
-  const ops = await openings().catch(() => null);
-  const out = [];
-  for (const a of list) {
-    let r = null;
-    try { r = refreshedReview(a, ops); } catch (e) { console.warn('Review bijwerken', a.id, e); }
-    if (r) await idb('readwrite', s => s.put(r)).catch(() => {});
-    out.push(r || a);
-  }
-  return out;
-}
+// Alle analyses blijven na de eerste keer lezen in het geheugen, zodat wisselen van pagina meteen gaat.
+let mem = null; // Promise<Map<id, analyse>>
+const tabs = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('schaakanalyse'); // een ander tabblad bewaarde iets
+if (tabs) tabs.onmessage = () => { if (!upgrading) mem = null; };
 
-// Eén analyse ophalen met een bijgewerkte samenvatting (zie upgradeReviews)
+const outdated = a => a.positions && a.pgn && a.review?.v !== REVIEW_VERSION;
+
+// Eén analyse ophalen met een bijgewerkte samenvatting (gemaakt met een oudere classificatie: opnieuw berekenen
+// uit de bewaarde engine-lijnen en opslaan).
 export async function upgradeAnalysis(a) {
-  return (await upgradeReviews([a]))[0];
+  if (!outdated(a)) return a;
+  let r = null;
+  try { r = refreshedReview(a, await openings().catch(() => null)); } catch (e) { console.warn('Review bijwerken', a.id, e); }
+  if (!r) return a;
+  await idb('readwrite', s => s.put(r)).catch(() => {});
+  mem?.then(m => m.set(r.id, r));
+  return r;
 }
 
-export async function allAnalyses() {
-  const local = await upgradeReviews((await idb('readonly', s => s.getAll()).catch(() => [])) || []);
-  const map = new Map(local.map(a => [a.id, a]));
+// Hetzelfde voor alle analyses, maar dan op de achtergrond in een worker: bij veel partijen duurt het tientallen
+// seconden, en daar mag geen pagina op wachten. Tot die tijd staan er de oude samenvattingen.
+let upgrading = false;
+const upgradeSubs = new Set();
+// cb() zodra alles is bijgewerkt; geeft een functie terug om te stoppen met luisteren
+export function onUpgraded(cb) { upgradeSubs.add(cb); return () => upgradeSubs.delete(cb); }
+
+async function upgradeAll(map) {
+  const todo = [...map.values()].filter(outdated).sort((a, b) => (b.date || '').localeCompare(a.date || '')); // nieuwste eerst
+  if (upgrading || !todo.length) return;
+  upgrading = true;
+  let worker = null;
+  try { worker = new Worker(new URL('./review-worker.js', import.meta.url), { type: 'module' }); } catch { /* dan hier, met pauzes */ }
+  const inWorker = a => new Promise((resolve, reject) => {
+    worker.onmessage = e => resolve(e.data.review);
+    worker.onerror = () => reject(new Error('worker'));
+    worker.postMessage(a);
+  });
+  try {
+    for (const a of todo) {
+      if (map.get(a.id) !== a) continue; // intussen opnieuw geanalyseerd
+      if (worker) {
+        try {
+          const review = await inWorker(a);
+          if (!review || map.get(a.id) !== a) continue;
+          const r = { ...a, review };
+          map.set(a.id, r);
+          await idb('readwrite', s => s.put(r)).catch(() => {});
+          continue;
+        } catch { worker.terminate(); worker = null; }
+      }
+      await new Promise(res => setTimeout(res, 60));
+      await upgradeAnalysis(a);
+    }
+  } finally {
+    worker?.terminate();
+    upgrading = false;
+    for (const cb of [...upgradeSubs]) cb();
+  }
+}
+
+async function loadAnalyses() {
+  const map = new Map(((await idb('readonly', s => s.getAll()).catch(() => [])) || []).map(a => [a.id, a]));
   if (await server()) {
     try {
       const idx = await (await fetch('/analyses/index.json')).json();
       for (const it of idx) if (!map.has(it.id)) map.set(it.id, { ...it, summaryOnly: true });
     } catch {}
   }
-  return [...map.values()];
+  setTimeout(() => upgradeAll(map), 1500); // eerst de pagina laten verschijnen
+  return map;
+}
+
+export async function allAnalyses() {
+  mem ||= loadAnalyses();
+  return [...(await mem).values()];
 }
 
 // Volledige analyses (met zetten en engine-lijnen), bijv. voor de training.
@@ -165,10 +212,13 @@ export async function guessUser() {
 // ---------- chess.com Public API ----------
 const API = 'https://api.chess.com/pub/player';
 // Zelfde verzoek tegelijk (bijv. startpagina + automatisch analyseren) of binnen een minuut: één keer ophalen.
+// fresh: chess.com zet een doorgeefserver (CDN) voor de API die een partijlijst soms nog minuten in de oude versie uitdeelt,
+// ook als je om een nieuwe vraagt. Met een tijdstempel achter het adres komt het antwoord van chess.com zelf. Alleen
+// gebruiken als iemand erop zit te wachten (openen, verversen, partij opzoeken), zodat we chess.com niet onnodig belasten.
 const jsonCache = new Map(); // url -> { t, p }
-function getJson(url, timeoutMs = 45000, maxAge = 60000) {
+function getJson(url, timeoutMs = 45000, fresh = false, maxAge = 60000) {
   const hit = jsonCache.get(url);
-  if (hit && Date.now() - hit.t < maxAge) return hit.p;
+  if (hit && Date.now() - hit.t < maxAge && (hit.fresh || !fresh)) return hit.p;
   const p = (async () => {
     let r;
     // Eén keer opnieuw proberen bij een haperende verbinding (chess.com is soms traag); niet bij "niet gevonden".
@@ -176,7 +226,8 @@ function getJson(url, timeoutMs = 45000, maxAge = 60000) {
       try {
         // no-cache: de browser mag een eerder antwoord alleen gebruiken als chess.com zegt dat het niet veranderd is
         // (ETag, kort 304-antwoord). Anders kan een nieuwe partij minutenlang uit de browsercache wegblijven.
-        r = await fetch(url, { cache: 'no-cache', ...(AbortSignal.timeout ? { signal: AbortSignal.timeout(timeoutMs) } : {}) });
+        const direct = fresh && attempt === 0; // lukt dat niet, dan gewoon via de doorgeefserver
+        r = await fetch(direct ? `${url}?t=${Math.floor(Date.now() / 15000)}` : url, { cache: direct ? 'no-store' : 'no-cache', ...(AbortSignal.timeout ? { signal: AbortSignal.timeout(timeoutMs) } : {}) });
         if (r.ok || r.status === 404 || attempt >= 1) break;
       } catch (e) {
         if (attempt >= 1) {
@@ -194,8 +245,8 @@ function getJson(url, timeoutMs = 45000, maxAge = 60000) {
     }
     return r.json();
   })();
-  jsonCache.set(url, { t: Date.now(), p });
-  p.catch(() => jsonCache.delete(url));
+  jsonCache.set(url, { t: Date.now(), p, fresh });
+  p.catch(() => { if (jsonCache.get(url)?.p === p) jsonCache.delete(url); });
   return p;
 }
 // Verversknop: alles opnieuw bij chess.com vragen
@@ -251,17 +302,17 @@ function slimGame(g) {
 }
 
 const archivesUrl = user => `${API}/${encodeURIComponent(user.toLowerCase())}/games/archives`;
-export async function archives(user, timeoutMs) {
+export async function archives(user, timeoutMs, fresh = false) {
   const url = archivesUrl(user);
-  const j = await getJson(url, timeoutMs);
+  const j = await getJson(url, timeoutMs, fresh);
   const list = j.archives || [];
   cachePut({ url, t: Date.now(), archives: list });
   return list;
 }
-export async function monthGames(url, timeoutMs) {
+export async function monthGames(url, timeoutMs, fresh = false) {
   const hit = await cacheGet(url);
   if (hit?.closed) return hit.games;
-  const j = await getJson(url, timeoutMs);
+  const j = await getJson(url, timeoutMs, fresh && !monthClosed(url));
   const games = (j.games || []).map(slimGame);
   cachePut({ url, t: Date.now(), closed: monthClosed(url), games });
   return games;
@@ -281,19 +332,21 @@ function recordsOf(perMonth, user) {
 }
 
 // Partijen van de laatste maanden (maanden tegelijk ophalen = sneller).
-export async function recentGames(user, months = 1, skip = 0, timeoutMs = 45000) {
+export async function recentGames(user, months = 1, skip = 0, timeoutMs = 45000, fresh = false) {
   // kopie omdraaien: archives() geeft de gedeelde (gecachte) lijst terug, reverse() zou die zelf omdraaien
-  const list = [...(await archives(user, timeoutMs))].reverse().slice(skip, skip + months);
-  return recordsOf(await Promise.all(list.map(url => monthGames(url, timeoutMs))), user);
+  const list = [...(await archives(user, timeoutMs, fresh))].reverse().slice(skip, skip + months);
+  return recordsOf(await Promise.all(list.map(url => monthGames(url, timeoutMs, fresh))), user);
 }
 
-// Dezelfde lijst uit de eigen kopie, zonder chess.com (kan iets verouderd zijn). null als er iets ontbreekt.
+// Dezelfde lijst uit de eigen kopie, zonder chess.com (kan iets verouderd zijn). null als er niets is.
 export async function cachedRecentGames(user, months = 1) {
   const arch = await cacheGet(archivesUrl(user));
   if (!arch?.archives?.length) return null;
   const list = [...arch.archives].reverse().slice(0, months);
-  const perMonth = await Promise.all(list.map(cacheGet));
-  if (perMonth.some(m => !m)) return null;
+  let perMonth = (await Promise.all(list.map(cacheGet))).filter(Boolean);
+  // van een net begonnen maand is er nog geen kopie: toon dan zolang de vorige
+  if (!perMonth.length && arch.archives.length > months) perMonth = [await cacheGet(arch.archives.at(-months - 1))].filter(Boolean);
+  if (!perMonth.length) return null;
   return recordsOf(perMonth.map(m => m.games), user);
 }
 
@@ -307,9 +360,9 @@ export async function findGame(numId, users = []) {
     if (tried.has(u)) continue;
     tried.add(u);
     let list;
-    try { list = [...(await archives(u))].reverse().slice(0, 12); } catch { continue; }
+    try { list = [...(await archives(u, 45000, true))].reverse().slice(0, 12); } catch { continue; }
     for (const url of list) {
-      const games = await monthGames(url);
+      const games = await monthGames(url, 45000, true);
       const g = games.find(x => (x.url || '').endsWith('/' + numId));
       if (g) {
         const rec = toRecord(g, order.includes(me.toLowerCase()) && [g.white.username, g.black.username].some(n => n.toLowerCase() === me.toLowerCase()) ? me : u);
