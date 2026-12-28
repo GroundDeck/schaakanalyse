@@ -17,7 +17,6 @@ import { info } from './glossary.js';
 import { BOT_LEVELS, levelById, levelForRating, pickBotMove } from '../lib/bot.js';
 import { clsIcon, CLS_HELP, ICON, resultIcon } from './icons.js';
 import { $, $$, h, esc as escRaw, fmtClock, evalWords, evClass, figHtml as esc, sanWords, matDiff, rateDiff } from './util.js';
-import { openSheet } from './sheet.js';
 import * as store from './store.js';
 import { gameOfReview } from './live-store.js';
 import { createEngine, borrowEngines, returnEngines, poolSize, LiveAnalyser } from './engine-web.js';
@@ -743,17 +742,17 @@ class ReviewView {
     if (this.mode === 'summary') return void body.append(coach);
     const box = $('#verdict', this.root);
     box.append(coach);
-    const txt = $('.txt', coach);
-    if (!txt) return;
     this.fitVerdict();
   }
 
   // De uitleg moet in het vak passen, zonder scrollen en zonder dat het bord verspringt: eerst wat kleinere letters.
   // Past het dan nog niet, dan zoveel regels als er passen, met een knop voor de hele uitleg.
+  // Die klapt het vak naar beneden open, over het bord heen, en het blijft open terwijl je door de zetten loopt.
   fitVerdict() {
     const box = $('#verdict', this.root);
     const txt = $('.txt', box);
     $('.more-text', box)?.remove();
+    box.classList.remove('open');
     if (!txt) return;
     txt.classList.remove('cut');
     txt.style.cssText = '';
@@ -763,15 +762,18 @@ class ReviewView {
       txt.style.fontSize = `${size}px`;
     }
     if (!tooLong()) return;
-    txt.style.fontSize = '13.5px';
-    const full = txt.innerHTML;
-    const more = h('<button type="button" class="more-text">Lees alles</button>');
+    const more = h(`<button type="button" class="more-text" aria-expanded="${!!this.readAll}">${this.readAll ? 'Lees minder' : 'Lees alles'}</button>`);
     more.addEventListener('click', () => {
-      const all = h(`<div class="full-text">${full}</div>`);
-      for (const l of $$('.mvlink', all)) l.replaceWith(h(`<b>${l.innerHTML}</b>`)); // hier geen bord om de zet op te tonen
-      openSheet(this.root, $('.ttl', box)?.innerHTML || 'Uitleg', all);
+      const bubble = $('.bubble', box);
+      const from = bubble.offsetHeight;
+      this.readAll = !this.readAll;
+      this.fitVerdict();
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      bubble.animate([from, bubble.offsetHeight].map(y => ({ height: `${y}px`, minHeight: 0, overflow: 'hidden' })), { duration: 160, easing: 'ease-out' });
     });
     txt.after(more);
+    txt.style.fontSize = '13.5px';
+    if (this.readAll) return void box.classList.add('open');
     const line = parseFloat(getComputedStyle(txt).lineHeight);
     const room = txt.clientHeight;
     txt.classList.add('cut');

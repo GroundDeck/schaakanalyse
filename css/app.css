@@ -858,6 +858,11 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
   .analysis .verdict .txt { flex: 1; min-height: 0; overflow: hidden; }
   .analysis .verdict .txt.cut { display: -webkit-box; -webkit-box-orient: vertical; flex: none; }
   .analysis .verdict .more-text { align-self: flex-end; border: 0; background: none; padding: 0 0 0 12px; font: inherit; font-size: 13px; line-height: 1.2; font-weight: 700; color: var(--b-link2); }
+  /* "Lees alles": het vak groeit over het bord heen, het bord zelf blijft staan */
+  .analysis .verdict.open { position: relative; z-index: 6; }
+  .analysis .verdict.open .bubble { height: auto; min-height: 100%; box-shadow: 0 10px 26px rgba(0, 0, 0, .55); }
+  .analysis .verdict.open .txt { flex: none; }
+  .analysis .verdict.open .more-text { padding: 6px 0 4px 16px; }
   .analysis .verdict .bestline { flex: none; display: flex; align-items: center; gap: 8px; margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--b-line); }
   .analysis .verdict .bestline b { flex: none; }
   .analysis .verdict .line-tabs { flex: none; display: flex; gap: 6px; margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--b-line); }
@@ -919,11 +924,11 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
   .analysis .verdict { height: 112px; } /* heel klein scherm (iPhone SE): de zettenstrook valt achter de knoppen */
   /* keuze tussen reeksen: knopjes en Bekijk op één regel, de zetten zie je na Bekijk */
   .analysis .verdict .bubble { position: relative; }
-  .analysis .verdict .line-tabs { padding: 0 78px 0 0; margin-top: auto; border-top: 0; }
-  .analysis .verdict .bubble:has(.line-tabs) .more-text { position: absolute; top: 38px; right: 12px; background: var(--b-bg); }
-  .analysis .verdict .line-tabs button { font-size: 12px; padding: 0 4px; }
-  .analysis .verdict .line-tabs + .bestline { position: absolute; right: 12px; bottom: 8px; padding: 0; }
-  .analysis .verdict .line-tabs + .bestline .bl-moves { display: none; }
+  .analysis .verdict:not(.open) .line-tabs { padding: 0 78px 0 0; margin-top: auto; border-top: 0; }
+  .analysis .verdict:not(.open) .bubble:has(.line-tabs) .more-text { position: absolute; top: 38px; right: 12px; background: var(--b-bg); }
+  .analysis .verdict:not(.open) .line-tabs button { font-size: 12px; padding: 0 4px; }
+  .analysis .verdict:not(.open) .line-tabs + .bestline { position: absolute; right: 12px; bottom: 8px; padding: 0; }
+  .analysis .verdict:not(.open) .line-tabs + .bestline .bl-moves { display: none; }
 }
 
 /* ---------- smal scherm: startpagina, inzichten, training ---------- */
