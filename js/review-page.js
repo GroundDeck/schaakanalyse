@@ -613,7 +613,8 @@ class ReviewView {
       const start = mt.index;
       const end = start + full.length;
       const gap = text.slice(last, start);
-      if (chain && !/^\s*$/.test(gap)) chain = null; // alleen zetten direct na elkaar horen bij één variant
+      // alleen zetten direct na elkaar horen bij één variant, en "Slaat … met Rxc1, dan volgt Rfxc1"
+      if (chain && !/^(?:\s*|, dan (?:volgt|heb je bijvoorbeeld|heeft .{1,40} bijvoorbeeld|is het mat in \d+:) )$/.test(gap)) chain = null;
       let tries = [];
       if (chain) tries = [chain];
       else if (num && first) {
@@ -1178,13 +1179,25 @@ class ReviewView {
       // telefoon: de beste zet staat altijd in beeld op een vaste regel onderin het vak, de reden loopt mee in de tekst
       if (showLine && this.phone) best = `<div class="bestline one"><b>${label}</b><span class="bl-moves">${this.linkify(bestLine, this.ply)}</span>${play('Bekijk', 'Loop zelf zet voor zet door deze variant')}</div>`;
       else if (showLine) best = `<div class="bestline"><b>${label}:</b> ${this.linkify(bestLine, this.ply)}.${why} ${play('Bekijk', 'Loop zelf zet voor zet door deze variant')}</div>`;
+      // Hoe gaat het verder? Op een telefoon is er plek voor één regel: de betere zet gaat dan voor.
+      const after = fenAt(this.game, this.ply);
+      let follow = hide && BAD.includes(m.cls) ? [] : m.follow;
+      if (this.phone) follow = best || BAD.includes(m.cls) ? [] : follow.slice(-1);
+      const next = follow.map((f, k) => {
+        const line = this.linkify(formatLine(after, pvToSan(after, f.ucis, f.ucis.length)), this.ply);
+        const btn = `<button type="button" class="play-line" data-follow="${k}" title="Loop zelf zet voor zet door dit vervolg">Bekijk</button>`;
+        return this.phone
+          ? `<div class="bestline one"><b>${f.accepted ? 'Na slaan' : 'Vervolg'}</b><span class="bl-moves">${line}</span>${btn}</div>`
+          : `<div class="bestline"><b>${f.label}:</b> ${line} ${btn}</div>`;
+      }).join('');
       const retryLine = this.phone && hide && BAD.includes(m.cls) ? '<div class="bestline one"><span class="bl-moves">Zie jij een betere zet?</span><button type="button" class="play-line" data-retry>Probeer opnieuw</button></div>' : '';
       const end = this.endHere();
       const endLine = end ? `<div class="end-line"><b>${esc(end.title)}</b> ${escRaw(this.endSub(end))}</div>` : '';
       const coach = this.coach(`${endLine}<div class="head">${clsIcon(m.cls, 24)}<span class="ttl" title="${escRaw(sanWords(m.san))}">${esc(this.moveLabel(m))} ${VERB[m.cls]}</span><span class="ev ${evClass(ev)}" title="${escRaw(evalWords(ev))}">${esc(fmtEval(ev))}</span>${info('eval')}</div>
-        <div class="txt">${text}${this.phone && showLine ? why : ''}</div>${best}${retryLine}`);
+        <div class="txt">${text}${this.phone && showLine ? why : ''}</div>${best}${next}${retryLine}`);
       $('[data-retry]', coach)?.addEventListener('click', () => this.startRetry());
-      $('.play-line:not([data-retry])', coach)?.addEventListener('click', () => this.startExplore(fenAt(this.game, this.ply - 1), bestPv[0], bestPv.slice(0, 7)));
+      $$('[data-follow]', coach).forEach(b => b.addEventListener('click', () => { const { ucis } = follow[b.dataset.follow]; this.startExplore(after, ucis[0], ucis); }));
+      $('.play-line:not([data-retry], [data-follow])', coach)?.addEventListener('click', () => this.startExplore(fenAt(this.game, this.ply - 1), bestPv[0], bestPv.slice(0, 7)));
       this.say(body, coach);
     }
     const actions = this.reviewActions(m);
