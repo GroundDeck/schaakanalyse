@@ -2,7 +2,7 @@
 // Na jouw zet kijkt de coach eerst (zelfde beoordeling als in de analyse), daarna speelt de computer.
 import { Chess } from '../vendor/chess.js';
 import * as store from './store.js';
-import { $, h, esc as escRaw, figText, sanWords } from './util.js';
+import { $, h, esc as escRaw, figHtml as esc, sanWords } from './util.js';
 import { ICON, clsIcon } from './icons.js';
 import { buildGame, formatLine, PIECE_NAME, pvToSan, START_FEN } from '../lib/game.js';
 import { reviewGame, fenAt, CLS } from '../lib/review.js';
@@ -14,7 +14,6 @@ import { uciMove, arrow, clsBadge, hexA } from './board-ui.js';
 import { openPractice, playOverText } from './practice.js';
 import { playSound, playMove } from './sound.js';
 
-const esc = s => escRaw(figText(s));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const SERIOUS = ['mistake', 'miss', 'blunder']; // hier stopt de coach de partij even
 const WEAK = ['inaccuracy', ...SERIOUS];

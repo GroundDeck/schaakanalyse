@@ -1,0 +1,103 @@
+// Instellingen: account, analyse, uiterlijk, back-up en de weg naar de uitleg. Alles wordt meteen bewaard.
+import * as store from './store.js';
+import { $, h, esc, pieceIcons } from './util.js';
+import { ICON } from './icons.js';
+import { info } from './glossary.js';
+import { applyTheme, boardOptions, pieceOptions } from './theme.js';
+import { miniBoardHtml } from './mini-board.js';
+import * as aa from './auto-analyse.js';
+
+const REPO = 'https://github.com/GroundDeck/schaakanalyse';
+const options = (list, cur) => list.map(([v, t]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${t}</option>`).join('');
+const EXAMPLE = 'r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4';
+
+export function renderSettings(app) {
+  const set = store.setting;
+  app.innerHTML = `<div class="home settings-page"><h1>Instellingen</h1>
+    <div class="card"><h2>Account</h2>
+      <div class="set-row"><label for="user">Gebruikersnaam op chess.com</label><input id="user" value="${esc(set('user'))}" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+      <div id="user-msg" class="muted small" role="status"></div>
+    </div>
+    <div class="card"><h2>Uiterlijk</h2><div class="set-look"><div>
+      <div class="set-row"><label for="board-theme">Bord</label><select id="board-theme">${boardOptions(set('board'))}</select></div>
+      <div class="set-row"><label for="piece-set">Stukken</label><select id="piece-set">${pieceOptions(set('pieces'))}</select></div>
+      <div class="set-row"><span><label for="notation">Zetten in tekst</label> ${info('notation')}</span><select id="notation">${options([['fig', 'Icoon'], ['both', 'Icoon en letter'], ['letters', 'Letter (Nf3)']], set('notation'))}</select></div>
+      <div class="set-row"><span>Voorbeeld</span><b id="not-ex"></b></div>
+      <div class="set-row"><label for="sound">Geluid</label><input type="checkbox" class="switch" id="sound" ${set('sound') ? 'checked' : ''}></div>
+    </div><div class="mini" aria-hidden="true">${miniBoardHtml(EXAMPLE, { lastMove: ['f1', 'c4'] })}</div></div></div>
+    <div class="card"><h2>Analyse</h2>
+      <div class="set-row"><span><label for="depth">Analysediepte</label> ${info('depth')}</span><select id="depth">${options([[12, '12 (snel)'], [14, '14 (aanbevolen)'], [16, '16'], [18, '18 (traag)']], set('depth'))}</select></div>
+      <div class="set-row"><span><label for="auto">Nieuwe partijen automatisch analyseren</label> ${info('auto')}</span><input type="checkbox" class="switch" id="auto" ${set('autoAnalyse') ? 'checked' : ''}></div>
+      <div class="set-row"><label for="auto-max">Automatisch hoogstens</label><select id="auto-max">${options([[0, 'alle nieuwe partijen'], [1, 'de laatste partij'], [3, 'de laatste 3 partijen'], [5, 'de laatste 5 partijen'], [10, 'de laatste 10 partijen'], [20, 'de laatste 20 partijen']], set('autoMax') || 0)}</select></div>
+      ${store.IS_EXTENSION ? `<div class="set-row"><label for="intercept">Game Review-knop op chess.com opent deze analyse</label><input type="checkbox" class="switch" id="intercept" ${set('intercept') ? 'checked' : ''}></div>` : ''}
+      ${store.IS_WEB ? `<p class="muted small">Wil je dat de <b>Game Review</b>-knop op chess.com deze analyse opent? Installeer dan de kleine hulpextensie: <a href="${REPO}#installeren" target="_blank" rel="noopener">uitleg</a>.</p>` : ''}
+    </div>
+    <a class="card link-card" href="#/uitleg">${ICON.book}<div><b>Uitleg</b><div class="muted small">Wat betekenen de getallen, symbolen en letters?</div></div>${ICON.next}</a>
+    <div class="card" id="backup"><h2>Back-up</h2></div>
+  </div>`;
+  $('#backup', app).append(backupBar());
+  const example = () => { $('#not-ex', app).innerHTML = pieceIcons({ fig: '♘f3 ♙dxe5', both: '♘Nf3 ♙dxe5', letters: 'Nf3 dxe5' }[set('notation')]); };
+  example();
+  const on = (sel, fn) => $(sel, app)?.addEventListener('change', e => fn(e.target));
+  on('#board-theme', el => { store.setSetting('board', el.value); applyTheme(); });
+  on('#piece-set', el => { store.setSetting('pieces', el.value); applyTheme(); });
+  on('#notation', el => { store.setSetting('notation', el.value); example(); });
+  on('#sound', el => store.setSetting('sound', el.checked));
+  on('#depth', el => store.setSetting('depth', parseInt(el.value, 10)));
+  on('#intercept', el => store.setSetting('intercept', el.checked));
+  const syncMax = () => { $('#auto-max', app).disabled = !$('#auto', app).checked; };
+  syncMax();
+  on('#auto', el => {
+    if (el.checked) store.setSetting('autoSince', Math.floor(Date.now() / 1000));
+    store.setSetting('autoAnalyse', el.checked);
+    syncMax();
+    if (el.checked) aa.autoCheck();
+  });
+  on('#auto-max', el => { store.setSetting('autoMax', parseInt(el.value, 10) || 0); aa.autoCheck(); });
+  on('#user', async el => {
+    const u = el.value.trim();
+    const msg = $('#user-msg', app);
+    if (!u) { el.value = set('user'); return; }
+    if (u === set('user')) return;
+    msg.textContent = 'Even kijken bij chess.com…';
+    try { await store.archives(u); } catch (e) {
+      if (e.notFound) { msg.textContent = 'Die gebruikersnaam kan ik niet vinden op chess.com. Klopt de spelling?'; return; }
+      // chess.com even onbereikbaar: naam toch opslaan
+    }
+    store.setSetting('user', u);
+    msg.textContent = `Opgeslagen. Je ziet nu de partijen van ${u}.`;
+    aa.autoCheck();
+  });
+}
+
+// Back-up maken / terugzetten (bijv. om naar een andere browser of computer te verhuizen)
+function backupBar() {
+  const bar = h(`<div><p class="muted">Je analyses en trainingsvoortgang staan alleen in deze browser. Met een back-up neem je ze mee naar een ander apparaat.</p>
+    <div class="backup"><button class="btn" id="bk-export">Back-up maken</button>
+    <label class="btn">Back-up terugzetten<input type="file" id="bk-import" accept=".json,application/json" hidden></label></div>
+    <div id="bk-msg" class="muted small" role="status"></div></div>`);
+  const msg = $('#bk-msg', bar);
+  $('#bk-export', bar).addEventListener('click', async () => {
+    msg.textContent = 'Bezig…';
+    const data = await store.exportBackup();
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `schaakanalyse-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    msg.textContent = `${data.analyses.length} analyses opgeslagen in een bestand.`;
+  });
+  $('#bk-import', bar).addEventListener('change', async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    msg.textContent = 'Terugzetten…';
+    try {
+      const n = await store.importBackup(JSON.parse(await file.text()));
+      msg.textContent = `${n} analyses teruggezet.`;
+    } catch (err) {
+      msg.textContent = `Mislukt: ${err.message}`;
+    }
+  });
+  return bar;
+}

@@ -1,7 +1,7 @@
 // Geavanceerde statistieken (opening, tactiek, strategie, eindspel, partijrating) en de verzameling briljante zetten.
 import { Chessground } from '../vendor/chessground.js';
 import * as store from './store.js';
-import { $, $$, h, esc as escRaw, fmtDate, figText } from './util.js';
+import { $, $$, h, esc as escRaw, fmtDate, figHtml as esc } from './util.js';
 import { CLS } from '../lib/review.js';
 import { parseGame } from '../lib/game.js';
 import { advancedStats, SKILLS, SKILL_NL } from '../lib/skills.js';
@@ -9,7 +9,6 @@ import { clsIcon } from './icons.js';
 import { info } from './glossary.js';
 import { clsBadge, hexA } from './board-ui.js';
 
-const esc = s => escRaw(figText(s));
 const SPEED = { bullet: 'Bullet', blitz: 'Blitz', rapid: 'Rapid', daily: 'Per dag' };
 const GRADE_TEXT = {
   best: 'Veel beter dan je tegenstanders', excellent: 'Beter dan je tegenstanders', good: 'Ongeveer even goed als je tegenstanders',

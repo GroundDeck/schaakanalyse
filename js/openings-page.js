@@ -4,7 +4,7 @@ import { Chessground } from '../vendor/chessground.js';
 import { attachArrows } from './arrows.js';
 import { Chess } from '../vendor/chess.js';
 import * as store from './store.js';
-import { $, $$, h, esc as escRaw, figText } from './util.js';
+import { $, $$, h, esc as escRaw, figHtml as esc } from './util.js';
 import { ICON, clsIcon } from './icons.js';
 import { CLS, BAD } from '../lib/review.js';
 import { fenKey } from '../lib/game.js';
@@ -12,7 +12,6 @@ import { buildOpeningStats, score, topCls } from '../lib/opening-stats.js';
 import { LiveAnalyser } from './engine-web.js';
 import { playMove } from './sound.js';
 
-const esc = s => escRaw(figText(s));
 const COLOR_NL = { w: 'wit', b: 'zwart' };
 const WAS = { inaccuracy: 'onnauwkeurig', mistake: 'een fout', miss: 'een gemiste kans', blunder: 'een blunder' };
 let active = null;

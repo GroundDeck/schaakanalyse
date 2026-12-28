@@ -2,6 +2,7 @@
 // Gebruikt in de ⓘ-knopjes (info('eval')) en op de pagina Uitleg.
 import { CLS, CLS_ORDER } from '../lib/review.js';
 import { CLS_HELP, clsIcon } from './icons.js';
+import { pieceIcons } from './util.js';
 
 export const GLOSSARY = {
   eval: {
@@ -42,11 +43,11 @@ export const GLOSSARY = {
   },
   notation: {
     title: 'Zetten lezen (notatie)',
-    text: `<b>♘Nf3</b> betekent: paard naar f3. De letter is het stuk, in het Engels (zoals op chess.com):
-      <ul><li><b>K</b> = koning (King) · <b>Q</b> = dame (Queen) · <b>R</b> = toren (Rook) · <b>B</b> = loper (Bishop) · <b>N</b> = paard (kNight)</li>
-      <li>Geen letter = een pion: <b>e4</b> is een pion naar e4.</li>
-      <li><b>x</b> = slaat: ♗Bxe5 = loper slaat op e5. <b>exd5</b> = pion van de e-lijn slaat op d5.</li>
-      <li><b>+</b> = schaak · <b>#</b> = schaakmat · <b>O-O</b> = korte rokade · <b>O-O-O</b> = lange rokade · <b>e8=Q</b> = pion wordt een dame.</li>
+    text: `<b>♘f3</b> betekent: paard naar f3. Het icoon laat zien welk stuk er gaat. Op chess.com en in een PGN staat er een Engelse letter:
+      <ul><li>♔ koning = <b>K</b> (King) · ♕ dame = <b>Q</b> (Queen) · ♖ toren = <b>R</b> (Rook) · ♗ loper = <b>B</b> (Bishop) · ♘ paard = <b>N</b> (kNight)</li>
+      <li>♙ pion heeft geen letter: <b>♙e4</b> is een pion naar e4.</li>
+      <li><b>x</b> = slaat: <b>♗xe5</b> = loper slaat op e5. <b>♙exd5</b> = pion van de e-lijn slaat op d5.</li>
+      <li><b>+</b> = schaak · <b>#</b> = schaakmat · <b>O-O</b> = korte rokade · <b>O-O-O</b> = lange rokade · <b>♙e8=♕</b> = pion wordt een dame.</li>
       <li><b>12.</b> = zet 12 van wit, <b>12...</b> = zet 12 van zwart.</li></ul>
       Het veld: eerst de kolom (a tot h, van links naar rechts gezien vanaf wit), dan de rij (1 tot 8, vanaf wit).
       Beweeg je muis over een zet in de zettenlijst: dan staat er in gewone woorden wat hij betekent.`,
@@ -82,7 +83,7 @@ export const GLOSSARY = {
 export function glossaryHtml(key) {
   const g = GLOSSARY[key];
   if (!g) return '';
-  return `<div class="info-title">${g.title}</div><div class="info-text">${g.html ? g.html() : g.text}</div>`;
+  return `<div class="info-title">${g.title}</div><div class="info-text">${g.html ? g.html() : pieceIcons(g.text)}</div>`;
 }
 
 // Klein ⓘ-knopje; de uitleg verschijnt bij klikken (of met de muis erop)

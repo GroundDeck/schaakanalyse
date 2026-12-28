@@ -42,20 +42,36 @@ export function evalWords(ev) {
 export function evClass(ev) { return winPct(ev) >= 50 ? 'white' : 'black'; }
 export { fmtEval };
 
-// SAN met stukfiguurtjes. Instelling "notation": 'both' = ♘Nf3 (icoon + letter, zo leer je de letters),
-// 'fig' = ♘f3, 'letters' = Nf3 (zoals in een PGN).
+// SAN met stukicoontjes. Instelling "notation": 'fig' = alleen het icoon, 'both' = icoon + letter (zo leer je
+// de letters), 'letters' = Nf3 (zoals in een PGN). Tijdens het verwerken staat er een teken (♘) in de tekst;
+// figHtml maakt daar het eigen icoontje van (js/piece-icons.js). Ook een pion krijgt er een: ♙dxe5.
 const FIG = { K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘' };
+const PAWN_MOVE = /^([a-h][1-8](?:=[^\s]{1,2})?[+#]?[!?]*)([,.;:)]*)$/;
 export function notationMode() {
-  try { return JSON.parse(localStorage.getItem('sa.notation')) || 'both'; } catch { return 'both'; }
+  try { return JSON.parse(localStorage.getItem('sa.notation')) || 'fig'; } catch { return 'fig'; }
 }
 export function figText(s) {
   const mode = notationMode();
-  if (mode === 'letters') return String(s ?? '');
+  const raw = String(s ?? '');
+  if (mode === 'letters') return raw;
   const f = p => (mode === 'both' ? FIG[p] + p : FIG[p]);
-  return String(s ?? '')
+  // Een losse pionzet ("e4") is in een zin vaak een veld. Alleen een icoon als het zeker een zet is:
+  // de hele tekst is een zet, of hij staat achter een zetnummer ("8. e4", "8... c6", "1. e4 e5").
+  const pawn = t => (PAWN_MOVE.test(t) ? `♙${t}` : t);
+  return raw
     .replace(/(?<![♔♕♖♗♘])\b([KQRBN])([a-h]?[1-8]?x?[a-h][1-8])(=[QRBN])?([+#]?)/g, (m, p, rest, promo, chk) => f(p) + rest + (promo ? '=' + f(promo[1]) : '') + chk)
-    .replace(/\b([a-h](?:x[a-h])?[18])=([QRBN])/g, (m, sq, p) => `${sq}=${f(p)}`);
+    .replace(/\b([a-h](?:x[a-h])?[18])=([QRBN])/g, (m, sq, p) => `${sq}=${f(p)}`)
+    .replace(/(?<![\w♔♕♖♗♘♙])([a-h]x[a-h][1-8])/g, '♙$1')
+    .replace(/(\d+\.(?:\.\.)?\s?)([^\s]+)(?:(\s)([^\s]+))?/g, (m, no, a, sp, b) => no + pawn(a) + (sp ? sp + (no.includes('...') ? b : pawn(b)) : ''))
+    .replace(/^\s*[a-h][1-8]\S*$/, pawn);
 }
+// Tekens ♔…♙ (en de zwarte) in kant-en-klare HTML vervangen door de eigen icoontjes
+const PIECE_OF = { '♔': 'k', '♕': 'q', '♖': 'r', '♗': 'b', '♘': 'n', '♙': 'p', '♚': 'k', '♛': 'q', '♜': 'r', '♝': 'b', '♞': 'n', '♟': 'p' };
+const PIECE_NL = { k: 'koning', q: 'dame', r: 'toren', b: 'loper', n: 'paard', p: 'pion' };
+export function pieceIcons(html) {
+  return String(html ?? '').replace(/[♔-♟]/g, c => { const p = PIECE_OF[c]; return `<svg class="pc" role="img" aria-label="${PIECE_NL[p]}"><use href="#pc-${p}"/></svg>`; });
+}
+export const figHtml = s => pieceIcons(esc(figText(s)));
 
 // Een zet in gewone woorden: "Nxe4+" -> "Paard slaat op e4, schaak"
 const PIECE_WORD = { K: 'Koning', Q: 'Dame', R: 'Toren', B: 'Loper', N: 'Paard' };

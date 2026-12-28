@@ -4,11 +4,10 @@ import { Chess } from '../vendor/chess.js';
 import { cameraOf, outline } from '../lib/board-vision.js';
 import { fromCorners } from '../lib/board-finder.js';
 import { pvToSan } from '../lib/game.js';
-import { $, h, esc as escRaw, figText } from './util.js';
+import { $, h, figHtml as esc } from './util.js';
 import { ICON } from './icons.js';
 import * as store from './store.js';
 
-const esc = s => escRaw(figText(s));
 const SIZE = 512; // langste kant van het beeld waarmee gerekend wordt
 const TICK_MS = 80; // minstens zoveel tijd tussen twee beelden
 const READS = 3; // zoveel beelden proberen bij het aflezen van een hele stelling

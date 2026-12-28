@@ -1,6 +1,6 @@
 // Gedeelde onderdelen rond een bord: evaluatiebalk, icoontje op een veld, pijlkleuren.
 // Gebruikt door de reviewpagina en het live bord.
-import { fmtEval, winPct } from '../lib/review.js';
+import { fmtEval, winPct, CLS, BAD, SPECIAL } from '../lib/review.js';
 import { clsIcon } from './icons.js';
 import { $, h } from './util.js';
 
@@ -69,4 +69,29 @@ export function gameOverText(chess) {
 export function hexA(hex, a) {
   const n = parseInt(hex.slice(1), 16);
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+}
+
+// Verloop van de partij: hoe meer wit, hoe beter wit staat. Stippen = bijzondere zetten en fouten.
+// Op de echte pixelmaat (anders worden de stippen uitgerekt tot ovalen). ply = null: geen streep bij de huidige zet.
+export function graphSvg(review, { width, height, ply = null, onPick }) {
+  const W = Math.max(200, Math.round(width));
+  const H = Math.round(height);
+  const { wps, moves } = review;
+  const n = wps.length - 1 || 1;
+  const x = i => (i / n) * W;
+  const y = wp => H - (wp / 100) * H;
+  const dotY = wp => Math.max(5, Math.min(H - 5, y(wp))); // een stip aan de rand helemaal in beeld houden
+  const pts = wps.map((wp, i) => `${x(i).toFixed(1)},${y(wp).toFixed(1)}`).join(' ');
+  const dots = moves.map((m, i) => ([...BAD, ...SPECIAL].includes(m.cls) && m.cls !== 'inaccuracy'
+    ? `<circle cx="${x(i + 1).toFixed(1)}" cy="${dotY(wps[i + 1]).toFixed(1)}" r="4" fill="${CLS[m.cls].color}" stroke="#262522" stroke-width="1"/>` : '')).join('');
+  const cur = ply === null ? '' : `<line x1="${x(ply)}" x2="${x(ply)}" y1="0" y2="${H}" stroke="#5f9b34" stroke-width="2"/>`;
+  const svg = h(`<svg class="graph" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" height="${H}" role="img" aria-label="Verloop van de partij">
+    <polygon points="0,${H} ${pts} ${W},${H}" fill="#e9e5db"/>
+    <line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="#888" stroke-width="1" stroke-dasharray="3 3" opacity=".6"/>
+    ${cur}${dots}</svg>`);
+  svg.addEventListener('click', e => {
+    const rect = svg.getBoundingClientRect();
+    onPick(Math.round(((e.clientX - rect.left) / rect.width) * n));
+  });
+  return svg;
 }
