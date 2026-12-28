@@ -2,7 +2,7 @@
 
 Analyse van je **afgelopen** chess.com-partijen, zoals Game Review, maar gratis en met uitleg voor beginners in gewone taal (Nederlands).
 
-- **Je partijen als kaarten** met de eindstelling en de uitslag als icoon. Op een breed scherm zie je ernaast meteen het verloop en de belangrijke momenten; met de pijltjestoetsen (omhoog en omlaag) loop je er snel doorheen en met Enter open je een partij. Bij elke partij staan je nieuwe rating en hoeveel die omhoog of omlaag ging.
+- **Je partijen als kaarten** met de eindstelling en de uitslag als icoon. Op een breed scherm zie je ernaast meteen het verloop en de belangrijke momenten; met de pijltjestoetsen (omhoog en omlaag) loop je er snel doorheen en met Enter open je een partij. Bij elke partij staan je nieuwe rating en hoeveel die omhoog of omlaag ging. Erboven zie je je potjes en ratingverschil van vandaag, deze week en deze maand, met een grafiekje.
 - **Analyse per zet:** Stockfish 19 (lite, WASM) draait in je eigen browser. Elke zet krijgt een beoordeling (Briljant … Blunder) met uitleg, voor jou én voor je tegenstander.
 - **Uitleg die laat zien waarom:** per zet lees je wat de zet doet (penning, vork, centrum, dekken, dreiging …), waarom hij goed of slecht is en waarom een andere zet beter was. Pijlen en gekleurde velden wijzen het aan, en met **Laat zien** speelt het bord het vervolg af.
 - **Op je telefoon:** de uitspraak staat boven het bord, met de zetten als schuifstrook en grote knoppen voor terug en verder eronder, zodat alles tegelijk in beeld past.
