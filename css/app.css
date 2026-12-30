@@ -90,10 +90,10 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
   .nav-set { display: none; }
   .only-phone { display: inline-flex; }
 }
-/* de analyse heeft op een telefoon een eigen balk onderin */
+/* de analyse en de oefeningen hebben op een telefoon een eigen balk onderin */
 @media (max-width: 600px) {
-  body:has(.analysis) { --nav-h: 0px; }
-  body:has(.analysis) .rail { display: none; }
+  body:has(.analysis, .training-session) { --nav-h: 0px; }
+  body:has(.analysis, .training-session) .rail { display: none; }
 }
 
 /* ---------- review-pagina ---------- */
@@ -971,7 +971,7 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
 .aa-chip { position: fixed; z-index: 31; left: 8px; bottom: 92px; width: calc(var(--rail) - 16px); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px; border-radius: 12px; background: var(--panel-2); font-size: 12px; font-weight: 600; text-align: center; }
 @media (max-width: 760px) {
   .aa-chip { left: auto; right: 12px; bottom: calc(var(--nav-h) + 12px); width: auto; flex-direction: row; gap: 8px; padding: 6px 8px 6px 12px; border-radius: 18px; box-shadow: 0 4px 14px #0008; }
-  body:has(.analysis, .games-page) .aa-chip { display: none; } /* daar staat de voortgang al, of is er geen plek */
+  body:has(.analysis, .training-session, .games-page) .aa-chip { display: none; } /* daar staat de voortgang al, of is er geen plek */
 }
 .aa-stop { border: 0; background: #ffffff1a; color: #fff; width: 20px; height: 20px; border-radius: 50%; cursor: pointer; font-size: 14px; line-height: 1; }
 .aa-stop:hover { background: #ffffff33; }
@@ -1085,14 +1085,14 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
 .pz-stats > div { flex: 1; background: var(--panel-2); border-radius: 8px; padding: 8px 12px; font-size: 12.5px; color: var(--text-3); }
 .pz-stats span { display: block; }
 .pz-stats b { font-size: 20px; color: #fff; font-variant-numeric: tabular-nums; }
-.pz-stats b.up { font-size: 14px; color: #a5d46a; }
-.pz-stats b.down { font-size: 14px; color: #ff8f80; }
-.pz-round { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--panel-2); border-radius: 8px; padding: 10px 14px; }
-.pz-clock { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.pz-clock.low { color: #ff8f80; }
-.pz-score b { font-size: 24px; }
-.pz-lives { color: #f0695c; font-size: 22px; letter-spacing: 2px; }
-.pz-lives i { color: #ffffff22; font-style: normal; }
+.pz-round { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; }
+.pz-clock { font-size: 26px; font-variant-numeric: tabular-nums; }
+.pz-clock.low { color: #a51c0b; }
+.pz-lives { color: #d23b2c; font-size: 21px; letter-spacing: 2px; }
+.pz-lives i { color: #1f1d1a2b; font-style: normal; }
+.pz-delta { font-size: 15px; }
+.pz-delta.up { color: #28600f; }
+.pz-delta.down { color: #961a0a; }
 .co-setup { display: flex; flex-direction: column; gap: 18px; max-width: 520px; margin-top: 16px; }
 .co-colors { display: flex; gap: 8px; margin-top: 8px; }
 .co-colors label { flex: 1; cursor: pointer; }
@@ -1198,4 +1198,97 @@ cg-board square.cam-doubt { background-color: rgba(247, 192, 69, .55); box-shado
   .live .cam-status.warn { padding: 8px 10px; }
   .live .cam:not(.big) { height: 176px; }
   .live.has-cam .board-col { --board: min(calc(100cqw - var(--eval-w) - var(--eval-gap)), max(250px, calc(100svh - var(--nav-h) - 395px))); }
+}
+
+/* ---------- oefeningen: training, puzzels en coach (js/board-session.js) ---------- */
+/* minstens zo hoog: dan verschuiven de zetten eronder niet bij elke stap */
+.s-cloud { flex: none; padding: 16px 16px 0; min-height: 184px; }
+.s-cloud .bubble { font-size: 16px; }
+.s-cloud .head small { font-weight: 500; font-size: 13.5px; opacity: .75; white-space: nowrap; }
+.s-cloud .head.ok { color: #28600f; }
+.s-cloud .head.no { color: #961a0a; }
+.s-cloud .ttl { min-width: 0; flex: 1; }
+.s-cloud .s-also { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--b-line); }
+.s-cloud .s-also .cls-icon { width: 18px; height: 18px; vertical-align: -4px; margin-right: 5px; }
+.s-cloud .bestline { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--b-line); }
+.s-cloud .bl-moves { flex: 1; min-width: 0; }
+.s-cloud .play-line { padding: 6px 12px; }
+.s-cloud .line-tabs { display: flex; gap: 6px; margin-top: 10px; }
+.s-cloud .line-tabs button { flex: 1; min-height: 34px; padding: 2px 4px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--b-line); font-size: 13.5px; font-weight: 600; line-height: 1.15; }
+.s-cloud .line-tabs button[aria-pressed="true"] { background: var(--b-chip); box-shadow: none; color: var(--b-link2); }
+.s-cloud .more-text { display: none; }
+.s-moves { flex: none; position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 12px 16px 0; max-height: 132px; overflow-y: auto; }
+.s-moves:empty { display: none; }
+.s-moves .no { flex: none; color: var(--text-3); padding: 0 2px 0 8px; }
+.s-moves .mv { flex: none; height: 34px; padding: 0 8px; border-radius: 8px; font-weight: 600; font-size: 15px; color: var(--text-2); }
+.s-moves .mv:hover { background: var(--panel-2); }
+.s-moves .mv.cur { background: var(--panel-3); color: var(--text); }
+.s-bar { flex: none; display: flex; align-items: stretch; gap: 6px; padding: 10px; background: var(--panel); border-top: 1px solid var(--line); min-height: 76px; }
+.s-bar button { border-radius: var(--radius-s); font-weight: 600; }
+.s-bar button:disabled { opacity: .35; cursor: default; }
+.s-bar button:not(:disabled):hover { background: var(--panel-3); }
+.s-bar button:not(:disabled):active { filter: brightness(1.25); }
+.s-bar svg:not(.pc) { fill: currentColor; }
+.s-small { flex: 0 1 74px; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--text-3); font-size: 12px; white-space: nowrap; }
+.s-small svg { width: 22px; height: 22px; }
+.s-small.on { color: var(--green); }
+.s-step { flex: 0 0 60px; display: grid; place-items: center; background: var(--panel-2); }
+.s-step svg { width: 26px; height: 26px; }
+.s-step.go, .s-main.green { background: var(--green); color: var(--ink); }
+.s-bar .s-step.go:not(:disabled):hover, .s-bar .s-main.green:not(:disabled):hover { background: var(--green-hover); }
+.s-main { flex: 1 1 100px; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; background: var(--panel-2); font-size: 16px; line-height: 1.15; }
+.s-main.green { font-weight: 700; font-size: 17px; }
+.s-main svg { width: 20px; height: 20px; }
+@media (min-width: 601px) { .s-stop { display: none; } } /* daar staat de pijl terug al bovenaan het paneel */
+@media (max-width: 900px), (orientation: portrait) and (max-width: 1100px) {
+  .training-session .s-bar { position: sticky; bottom: var(--nav-h); z-index: 6; }
+  .training-session .panel-body { flex: none; overflow: visible; }
+}
+/* Telefoon: net als bij de analyse passen uitleg, bord, zetten en knoppen samen precies in beeld */
+@media (max-width: 600px) {
+  .training-session { --bar-h: 72px; --strip-h: 42px; --bars-h: 24px; min-height: 100lvh; padding-top: 6px; padding-bottom: 0; gap: 5px; overflow-x: clip; }
+  .training-session .panel { display: contents; }
+  .training-session .panel-head { display: none; }
+  .training-session .board-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 5px; column-gap: 14px; }
+  .training-session .board-wrap { grid-column: 1 / -1; }
+  .training-session #pb-top, .training-session #pb-bottom { grid-row: 2; }
+  .training-session .player-bar { height: var(--bars-h); padding-left: 0; gap: 6px; }
+  .training-session .player-bar .avatar { width: 20px; height: 20px; font-size: 9px; }
+  .training-session .player-bar .name { font-size: 14px; }
+  .training-session .s-cloud {
+    order: -1; width: 100%; padding: 0; min-height: 0; position: relative;
+    height: clamp(132px, calc(100svh - 100cqw - var(--bars-h) - var(--strip-h) - var(--bar-h) - 30px), 240px);
+  }
+  .s-cloud .coach, .s-cloud .bubble { height: 100%; }
+  .s-cloud .face, .s-cloud .bubble::before { display: none !important; }
+  .s-cloud .bubble { display: flex; flex-direction: column; padding: 9px 12px; font-size: 15px; line-height: 1.38; }
+  .s-cloud .bubble .head { flex: none; margin-bottom: 4px; line-height: 1.2; }
+  .s-cloud .txt { flex: 1; min-height: 0; overflow: hidden; }
+  .s-cloud .txt.cut { display: -webkit-box; -webkit-box-orient: vertical; flex: none; }
+  .s-cloud .more-text { display: block; align-self: flex-end; padding: 0 0 0 12px; font-size: 13px; line-height: 1.2; font-weight: 700; color: var(--b-link2); }
+  .s-cloud.open { z-index: 7; }
+  .s-cloud.open .bubble { height: auto; min-height: 100%; box-shadow: 0 10px 26px rgba(0, 0, 0, .55); }
+  .s-cloud.open .txt { flex: none; }
+  .s-cloud.open .more-text { padding: 6px 0 4px 16px; }
+  .s-cloud .s-also { margin-top: 5px; padding-top: 5px; }
+  .s-cloud .bestline, .s-cloud .line-tabs { flex: none; margin-top: 5px; padding-top: 5px; }
+  .s-cloud .line-tabs { border-top: 1px solid var(--b-line); }
+  .s-cloud .line-tabs button { min-height: 32px; font-size: 13px; }
+  .training-session .s-moves, .training-session .s-moves:empty { display: flex; flex-wrap: nowrap; width: 100%; height: var(--strip-h); padding: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  .s-moves::-webkit-scrollbar { display: none; }
+  .s-moves .mv { height: 36px; }
+  .training-session .panel-body { width: 100%; background: var(--panel); border-radius: var(--radius); margin-bottom: 8px; }
+  .training-session .s-bar { bottom: 0; width: calc(100% + 2 * var(--pad)); height: var(--bar-h); min-height: 0; padding: 8px; gap: 4px; margin-top: auto; }
+  .s-small { flex: 0 1 62px; font-size: 11px; }
+  .s-step { flex: 0 0 54px; }
+  .s-main { margin-left: 4px; }
+}
+/* kleinere telefoons: de namen maken plaats voor de uitleg (zelfde grens als bij de analyse) */
+@media (max-width: 600px) and (max-device-height: 880px) {
+  .training-session { --bars-h: 0px; }
+  .training-session .player-bar { display: none; }
+}
+@media (max-width: 400px) {
+  .s-small { flex-basis: 54px; font-size: 10.5px; }
+  .s-step { flex-basis: 46px; }
 }

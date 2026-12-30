@@ -1,14 +1,19 @@
 // Een oefening op het bord met een paneel ernaast: gedeeld door de training, de puzzels en spelen met de coach.
-// Wie dit uitbreidt maakt onUserMove(van, naar) en players() ({ color, you, other }).
+// Wie dit uitbreidt maakt onUserMove(van, naar), players() ({ color, you, other }) en render() (tekent de oefening opnieuw).
+//
+// Het scherm heeft vaste plekken: de tekstwolk (cloud), de zetten (moves), de rest (#pbody) en de knoppenbalk (bar).
+// Op een telefoon staat de wolk boven het bord en de balk onderin beeld, zodat je nooit hoeft te scrollen.
+// Naspelen (openWalk): stap voor stap door een reeks zetten, met bij elke zet uitleg.
 import { Chessground } from '../vendor/chessground.js';
 import { Chess } from '../vendor/chess.js';
 import { attachArrows } from './arrows.js';
 import * as store from './store.js';
-import { $, h, esc as escRaw } from './util.js';
-import { ICON } from './icons.js';
-import { BRUSHES, markSquares } from './board-ui.js';
+import { $, h, esc as escRaw, figHtml as esc } from './util.js';
+import { ICON, clsIcon } from './icons.js';
+import { walkSteps } from '../lib/walk.js';
+import { BRUSHES, markSquares, fitCloud } from './board-ui.js';
 import { createEngine, LiveAnalyser } from './engine-web.js';
-import { playSound, soundEnabled } from './sound.js';
+import { playSound, playMove, soundEnabled } from './sound.js';
 
 export class BoardSession {
   constructor(root, { title, icon, back = '#/training' }) {
@@ -16,18 +21,26 @@ export class BoardSession {
     this.live = new LiveAnalyser();
     this.defEngine = null;
     this.token = 0;
+    this.walk = null;
+    this.back = back;
     this.layout(title, icon, back);
     this.onKey = e => {
       if (e.target.closest('input, textarea, select')) return;
       if (e.key === 'f' || e.key === 'F') this.flip();
+      if (!this.walk || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+      e.preventDefault();
+      this.walkTo(this.walk.pos + (e.key === 'ArrowLeft' ? -1 : 1));
     };
     window.addEventListener('keydown', this.onKey);
+    this.onResize = () => this.fit();
+    window.addEventListener('resize', this.onResize);
     if (store.IS_SERVER) window.__training = this; // alleen lokaal: handig bij testen
   }
 
   destroy() {
     this.token++;
     window.removeEventListener('keydown', this.onKey);
+    window.removeEventListener('resize', this.onResize);
     this.live.cancel();
     this.live.enginePromise?.then(e => e.terminate());
     this.defEngine?.then(e => e.terminate());
@@ -44,7 +57,10 @@ export class BoardSession {
         </div>
         <aside class="panel">
           <div class="panel-head"><a class="head-btn left" href="${back}" title="Terug naar training">${ICON.back}</a>${icon} ${escRaw(title)}<button class="head-btn" id="snd" title="Geluid aan/uit">${soundEnabled() ? ICON.sound : ICON.mute}</button></div>
+          <div class="s-cloud" id="cloud"></div>
+          <div class="s-moves" id="moves" aria-label="Zetten"></div>
           <div class="panel-body" id="pbody"></div>
+          <div class="s-bar" id="sbar"></div>
         </aside>
       </div>`;
     $('#snd', this.root).addEventListener('click', e => {
@@ -79,21 +95,156 @@ export class BoardSession {
   flip() {
     this.orientation = this.orientation === 'white' ? 'black' : 'white';
     this.cg.set({ orientation: this.orientation });
-    this.bars();
+    if (this.walk) this.renderWalk(); else this.bars();
   }
   setOrientation(c) {
     this.orientation = c === 'w' ? 'white' : 'black';
     this.cg.set({ orientation: this.orientation });
   }
 
-  // Op een telefoon staat het paneel onder het bord: breng het bord weer in beeld als er iets op gebeurt
+  get phone() { return matchMedia('(max-width: 600px)').matches; }
+
+  // Staat het paneel onder het bord: breng het bord weer in beeld als er iets op gebeurt
   showBoard() {
-    const el = $('.board-col', this.root);
-    if (el.getBoundingClientRect().top < 0) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const page = this.root.firstElementChild.getBoundingClientRect();
+    if (page.top < 0 && $('.board-col', this.root).getBoundingClientRect().top < (this.phone ? 100 : 0)) window.scrollTo(0, window.scrollY + page.top);
   }
 
   coach(inner) {
     return h(`<div class="coach"><div class="face">${ICON.coach}</div><div class="bubble">${inner}</div></div>`);
+  }
+
+  // De tekstwolk. mood: 'ok' (goed) of 'no' (mis) kleurt de kop; html = de uitleg; extra = regel die altijd zichtbaar onderin blijft.
+  cloud({ head, html = '', mood = null, extra = null, icon = '' }) {
+    const mark = mood === 'ok' ? clsIcon('good', 24) : mood === 'no' ? clsIcon('miss', 24) : icon;
+    const el = this.coach(`<div class="head ${mood || ''}">${mark}<span class="ttl">${head}</span></div><div class="txt">${html}</div>`);
+    if (extra) $('.bubble', el).append(extra);
+    $('#cloud', this.root).replaceChildren(el);
+    this.fit();
+  }
+  // Op een grotere schermmaat groeit de wolk gewoon mee; op een telefoon heeft hij een vaste hoogte
+  fit() { fitCloud($('#cloud', this.root), this); }
+
+  // Knoppen onderin, altijd op dezelfde plek. small: [icoon, tekst, functie, { off, on }]; main: [tekst, functie, { green, off }];
+  // steps: { prev, next, atStart, atEnd } = terug en verder bij het naspelen
+  bar({ small = [], steps = null, main = null }) {
+    const el = $('#sbar', this.root);
+    el.innerHTML = '';
+    const add = (cls, html, fn, off, label) => {
+      const b = h(`<button type="button" class="${cls}"${label ? ` aria-label="${label}" title="${label}"` : ''}>${html}</button>`);
+      b.disabled = !!off;
+      b.addEventListener('click', fn);
+      el.append(b);
+    };
+    add('s-small s-stop', `${ICON.back}<span>Stoppen</span>`, () => { location.hash = this.back; });
+    for (const [icon, label, fn, { off, on } = {}] of small) add(`s-small${on ? ' on' : ''}`, `${icon}<span>${label}</span>`, fn, off);
+    if (steps) {
+      add('s-step', ICON.prev, steps.prev, steps.atStart, 'Vorige zet');
+      add(`s-step${main?.[2]?.green || steps.atEnd ? '' : ' go'}`, ICON.next, steps.next, steps.atEnd, 'Volgende zet');
+    }
+    if (main) add(`s-main${main[2]?.green ? ' green' : ''}`, main[0], main[1], main[2]?.off);
+  }
+
+  // De zetten onder het bord (of in het paneel), aan te tikken. cur = index van de zet die nu op het bord staat
+  strip(startFen, sans, onPick = null, cur = -1) {
+    const el = $('#moves', this.root);
+    el.innerHTML = '';
+    let no = parseInt(startFen.split(' ')[5], 10) || 1;
+    let white = startFen.split(' ')[1] === 'w';
+    sans.forEach((san, i) => {
+      if (white || !i) el.append(h(`<span class="no">${no}.${white ? '' : '..'}</span>`));
+      const b = h(`<button type="button" class="mv${i === cur ? ' cur' : ''}">${esc(san)}</button>`);
+      b.addEventListener('click', () => onPick?.(i));
+      el.append(b);
+      if (!white) no++;
+      white = !white;
+    });
+    const on = $('.cur', el);
+    // alleen de strook zelf schuiven, nooit de pagina
+    if (on) { el.scrollLeft = on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2; el.scrollTop = on.offsetTop - (el.clientHeight - on.offsetHeight) / 2; }
+  }
+
+  // ---------- naspelen ----------
+  // tabs: [{ label, fen, ucis, color, intro, end, box, load }]: intro = tekst bij de beginstelling, end = slotzin na de laatste zet,
+  //   load(tab) = haal de zetten pas op als je de tab opent (vult tab.ucis, mag meermaals this.walkGrow(tab) aanroepen).
+  // pos: waar je begint (standaard vooraan). note: { head, html, mood } = eerst deze uitleg, tot je gaat bladeren.
+  // small/main: de knoppen naast terug en verder; main groen als green, of vanzelf aan het eind van de reeks.
+  openWalk({ tabs, tab = 0, pos = 0, note = null, small = [], main }) {
+    this.walk = { tabs: tabs.filter(t => t && (t.load || t.ucis?.length)), tab: 0, pos: 0, note, small, main };
+    this.pickTab(Math.max(0, this.walk.tabs.indexOf(tabs[tab])), pos, note);
+    this.showBoard();
+  }
+  closeWalk() {
+    if (!this.walk) return;
+    this.walk = null;
+    this.render();
+    this.showBoard();
+  }
+  pickTab(i, pos = 0, note = null) {
+    const w = this.walk;
+    const t = w.tabs[i];
+    w.tab = i;
+    w.note = note;
+    t.ucis ||= [];
+    t.steps ||= walkSteps(t.fen, t.ucis, t.color, { box: t.box });
+    w.pos = Math.min(pos, t.steps.length);
+    if (t.load && !t.loading) {
+      t.loading = true;
+      t.busy = true;
+      t.load(t).catch(e => console.warn('Voorbeeld mislukt', e)).then(() => { t.busy = false; this.walkGrow(t); });
+    }
+    this.renderWalk();
+  }
+  // Er zijn zetten bijgekomen in een tab
+  walkGrow(t) {
+    t.steps = walkSteps(t.fen, t.ucis, t.color, { box: t.box });
+    if (this.walk?.tabs[this.walk.tab] === t) this.renderWalk();
+  }
+  walkTo(n) {
+    const w = this.walk;
+    const { steps } = w.tabs[w.tab];
+    if (n < 0 || n > steps.length || n === w.pos) return;
+    const fwd = n > w.pos;
+    w.pos = n;
+    w.note = null;
+    this.renderWalk();
+    if (fwd) playMove(steps[n - 1].san); else playSound('move');
+  }
+
+  renderWalk() {
+    const w = this.walk;
+    const t = w.tabs[w.tab];
+    const { steps } = t;
+    const s = steps[w.pos - 1];
+    const atEnd = w.pos >= steps.length && !t.busy;
+    $('#ov', this.root).replaceChildren();
+    $('#bholder', this.root).style.removeProperty('--lm');
+    this.syncBoard({ fen: s?.fen || t.fen, lastMove: s?.last || t.last, shapes: (s?.arrows || []).map(a => ({ ...a, brush: 'tactic' })), squares: s?.squares || [] });
+    this.bars();
+    let tabs = null;
+    if (w.tabs.length > 1) {
+      tabs = h('<div class="line-tabs"></div>');
+      w.tabs.forEach((x, i) => {
+        const b = h(`<button type="button" aria-pressed="${i === w.tab}">${x.label}</button>`);
+        b.addEventListener('click', () => this.pickTab(i, x.start || 0));
+        tabs.append(b);
+      });
+    }
+    if (w.note) this.cloud({ ...w.note, extra: tabs });
+    else if (!s) {
+      const wait = t.busy && !steps.length ? '<span class="spin"></span> De computer zoekt de beste zetten…' : 'Stap met de pijl naar rechts door de zetten.';
+      this.cloud({ head: escRaw(t.label), html: `${t.intro ? `${t.intro} ` : ''}${wait}`, extra: tabs });
+    } else {
+      const extraText = [t.notes?.[w.pos - 1], atEnd ? t.end : ''].filter(Boolean).map(x => ` <b>${esc(x)}</b>`).join('');
+      this.cloud({ head: `${esc(s.san)} <small>${s.mine ? 'jij' : 'tegenstander'} · zet ${w.pos} van ${steps.length}${t.busy ? '…' : ''}</small>`, html: `${esc(s.text)}${extraText}`, extra: tabs });
+    }
+    this.strip(t.fen, steps.map(x => x.san), i => this.walkTo(i + 1), w.pos - 1);
+    const [label, fn, { green = false } = {}] = w.main;
+    this.bar({
+      small: w.small,
+      steps: { prev: () => this.walkTo(w.pos - 1), next: () => this.walkTo(w.pos + 1), atStart: w.pos <= 0, atEnd: w.pos >= steps.length },
+      main: [label, fn, { green: green || atEnd }],
+    });
   }
 
   // Rij knoppen onder de coach; items: [html, functie, { cls, off }]

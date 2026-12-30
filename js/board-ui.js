@@ -155,3 +155,38 @@ export function graphSvg(review, { width, height, ply = null, me = null, game = 
   svg.addEventListener('pointerleave', () => { if (!held) hide(); });
   return box;
 }
+
+// Laat de uitleg passen in een vak met een vaste hoogte (telefoon): eerst wat kleinere letters.
+// Past het dan nog niet, dan zoveel regels als er passen, met een knop voor de hele uitleg.
+// Die klapt het vak naar beneden open, over het bord heen. owner.readAll onthoudt dat het open is.
+export function fitCloud(box, owner) {
+  const txt = $('.txt', box);
+  $('.more-text', box)?.remove();
+  box.classList.remove('open');
+  if (!txt) return;
+  txt.classList.remove('cut');
+  txt.style.cssText = '';
+  const tooLong = () => txt.scrollHeight > txt.clientHeight + 1;
+  for (const size of [14, 13.5, 13, 12.5]) {
+    if (!tooLong()) return;
+    txt.style.fontSize = `${size}px`;
+  }
+  if (!tooLong()) return;
+  const more = h(`<button type="button" class="more-text" aria-expanded="${!!owner.readAll}">${owner.readAll ? 'Lees minder' : 'Lees alles'}</button>`);
+  more.addEventListener('click', () => {
+    const bubble = $('.bubble', box);
+    const from = bubble.offsetHeight;
+    owner.readAll = !owner.readAll;
+    fitCloud(box, owner);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    bubble.animate([from, bubble.offsetHeight].map(y => ({ height: `${y}px`, minHeight: 0, overflow: 'hidden' })), { duration: 160, easing: 'ease-out' });
+  });
+  txt.after(more);
+  txt.style.fontSize = '13.5px';
+  if (owner.readAll) return void box.classList.add('open');
+  const line = parseFloat(getComputedStyle(txt).lineHeight);
+  const room = txt.clientHeight;
+  txt.classList.add('cut');
+  const lines = Math.floor((room + 1) / line);
+  if (lines) txt.style.webkitLineClamp = lines; else txt.style.display = 'none';
+}

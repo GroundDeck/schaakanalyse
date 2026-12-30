@@ -1,10 +1,10 @@
 // Puzzels op je eigen niveau: per thema of door elkaar, en een snelle ronde op tijd.
 import { Chess } from '../vendor/chess.js';
 import * as store from './store.js';
-import { $, $$, h, esc as escRaw, figHtml as esc, pieceIcons, waitPage, skeleton } from './util.js';
+import { $, h, esc as escRaw, figHtml as esc, pieceIcons, waitPage, skeleton } from './util.js';
 import { ICON } from './icons.js';
 import { THEMES, mainTheme, readPuzzles, startRating, nextRating, pickPuzzle, roundRating } from '../lib/puzzles.js';
-import { explainCandidate } from '../lib/explain-move.js';
+import { walkSteps, lineResult, moveSentence, whyNotMate, escapeMove, whyWrong, goalText, solvedText } from '../lib/walk.js';
 import { PIECE_NAME } from '../lib/game.js';
 import { BoardSession } from './board-session.js';
 import { uciMove, arrow } from './board-ui.js';
@@ -102,13 +102,17 @@ class PuzzleSession extends BoardSession {
 
   next(puzzle = null) {
     const my = ++this.token;
+    this.walk = null;
+    this.readAll = false;
     const r = this.round;
     const p = puzzle || pickPuzzle(this.list, r ? roundRating(this.prog.rating, r.solved) : this.prog.rating, this.prog.seen);
     const seen = this.prog.seen.filter(id => id !== p.id);
     this.prog.seen = [...seen, p.id].slice(-SEEN_MAX);
     const chess = new Chess(p.fen);
     const color = chess.turn() === 'w' ? 'b' : 'w';
-    this.pz = { p, chess, color, k: 0, again: !!puzzle, counted: false, clean: true, solved: false, msg: null, hint: 0, delta: 0, busy: true };
+    const first = new Chess(p.fen);
+    const intro = first.move(uciMove(p.moves[0])); // de zet van de tegenstander waar de puzzel mee begint
+    this.pz = { start: first.fen(), intro, result: lineResult(first.fen(), p.moves.slice(1), color), p, chess, color, k: 0, again: !!puzzle, counted: false, clean: true, solved: false, msg: null, hint: 0, delta: 0, busy: true };
     this.setOrientation(color);
     this.update();
     this.showBoard();
@@ -116,7 +120,6 @@ class PuzzleSession extends BoardSession {
     setTimeout(() => {
       if (my !== this.token) return;
       this.reply();
-      this.pz.start = chess.fen();
       this.pz.busy = false;
       this.update();
     }, r ? 350 : 700);
@@ -150,7 +153,7 @@ class PuzzleSession extends BoardSession {
 
   onUserMove(orig, dest) {
     const z = this.pz;
-    if (z.busy || z.solved || this.round?.over) return this.update();
+    if (z.busy || z.solved || this.walk || this.round?.over) return this.update();
     const want = z.p.moves[z.k];
     const before = z.chess.fen();
     const pawn = z.chess.get(orig)?.type === 'p' && /[18]$/.test(dest);
@@ -158,17 +161,20 @@ class PuzzleSession extends BoardSession {
     try { mv = z.chess.move({ from: orig, to: dest, promotion: pawn ? (want.startsWith(orig + dest) && want[4]) || 'q' : undefined }); } catch { return this.update(); }
     playMove(mv.san);
     z.hint = 0;
+    z.wrong = null;
     const uci = mv.from + mv.to + (mv.promotion || '');
     if (uci !== want && !z.chess.isCheckmate()) return this.wrong(before, uci, mv.san);
     z.k++;
     if (z.k >= z.p.moves.length || z.chess.isCheckmate()) return this.solved();
-    z.msg = { ok: true, text: `Goed, ${mv.san}! Ga door.` };
+    z.msg = { ok: true, text: `Goed, ${mv.san} klopt!` };
     z.busy = true;
     this.update();
     const my = this.token;
     setTimeout(() => {
       if (my !== this.token) return;
       this.reply();
+      const left = Math.ceil((z.p.moves.length - z.k) / 2);
+      z.msg = { ok: true, text: `${z.msg.text} ${moveSentence(z.chess.history({ verbose: true }).at(-1), false)} Nog ${left} ${left === 1 ? 'zet' : 'zetten'}.` };
       z.busy = false;
       this.update();
     }, this.round ? 250 : 550);
@@ -191,17 +197,38 @@ class PuzzleSession extends BoardSession {
       setTimeout(() => { if (my === this.token) this.next(); }, 700);
       return;
     }
-    const warning = explainCandidate(fen, uci, { opening: false }).reasons.find(t => /^(Let op|Pas op)/.test(t));
-    z.msg = { ok: false, text: `${san} is niet de sterkste zet. ${warning || 'Kijk naar alle schaakzetten, dan naar wat je kunt slaan, en dan naar dreigingen.'}` };
+    const done = z.chess.history({ verbose: true }).slice(1).map(m => m.from + m.to + (m.promotion || ''));
+    const after = z.chess.fen();
+    const mv = z.chess.history({ verbose: true }).at(-1);
+    // Bij mat in 1 is de reden meteen duidelijk, anders zoekt de engine het antwoord van de tegenstander
+    const left = z.result.mate - (z.k - 1) / 2;
+    const out = left === 1 && escapeMove(z.chess, mv);
+    const wrong = { pos: done.length, ucis: out ? [...done, out] : null };
+    z.wrong = wrong;
+    z.msg = { ok: false, text: left === 1 ? whyNotMate(z.chess, mv) : `${san} is niet de goede zet. Even kijken waarom…` };
     z.busy = true;
     this.update();
     const my = this.token;
+    if (left !== 1) this.refute(z, wrong, fen, uci, after, done);
     setTimeout(() => {
       if (my !== this.token) return;
       z.chess.undo();
       z.busy = false;
       this.update();
-    }, 900);
+    }, 1000);
+  }
+
+  // Wat doet de tegenstander na een foute zet? Vult de uitleg aan zodra de engine het weet.
+  async refute(z, wrong, fen, uci, after, done) {
+    const res = await this.live.analyse(after, { depth: 14, multipv: 1, movetime: 900 }).catch(() => null);
+    if (this.pz !== z || z.wrong !== wrong) return;
+    const l = res?.lines?.[0];
+    const pv = l?.pv?.slice(0, 5) || [];
+    const mate = l?.mate !== undefined ? (z.color === 'w' ? l.mate : -l.mate) : 0;
+    const goal = lineResult(fen, z.p.moves.slice(z.k), z.color);
+    z.msg = { ok: false, text: pv.length ? whyWrong(fen, [uci, ...pv], z.color, { mate, goal }) : 'Kijk eerst naar alle schaakzetten, dan naar wat je kunt slaan, en dan naar wat je kunt aanvallen.' };
+    if (pv.length) wrong.ucis = [...done, ...pv];
+    this.update();
   }
 
   solved() {
@@ -217,52 +244,62 @@ class PuzzleSession extends BoardSession {
       setTimeout(() => { if (my === this.token && !r.over) this.next(); }, 450);
       return;
     }
-    z.msg = { ok: z.shown ? null : true, text: `${z.shown ? 'Dit is de oplossing.' : z.clean ? 'Opgelost!' : 'Nu is het goed.'} ${this.why()}` };
     this.update();
+    const ucis = z.chess.history({ verbose: true }).slice(1).map(m => m.from + m.to + (m.promotion || ''));
+    this.openWalk({
+      ...this.solutionWalk(ucis), pos: ucis.length,
+      note: { head: `${z.clean ? 'Goed, in één keer!' : 'Goed!'}${this.deltaHtml()}`, mood: 'ok', html: esc(`${solvedText(walkSteps(z.start, ucis, z.color), z.result)}\n${this.themeTip()}`.trim()).replaceAll('\n', '<br>') },
+    });
   }
 
-  // Waarom werkte het? Uitleg bij je eerste zet, met de hele variant.
-  why() {
-    const { p, start, color } = this.pz;
-    const pv = p.moves.slice(1);
-    const mate = this.pz.chess.isCheckmate() ? Math.ceil(pv.length / 2) * (color === 'w' ? 1 : -1) : undefined;
-    const e = explainCandidate(start, pv[0], { pv, mate, opening: false });
-    return `${e.san}. ${e.reasons.slice(0, 2).join(' ')}`;
+  themeTip() { return THEMES[mainTheme(this.pz.p.themes)]?.tip || ''; }
+  deltaHtml() { const { delta } = this.pz; return delta ? ` <b class="pz-delta ${delta > 0 ? 'up' : 'down'}">${delta > 0 ? '+' : '−'}${Math.abs(delta)}</b>` : ''; }
+
+  // De oplossing om na te spelen, met Volgende altijd onderin
+  solutionWalk(ucis) {
+    const z = this.pz;
+    return {
+      tabs: [{ label: 'Oplossing', fen: z.start, ucis, color: z.color, last: [z.intro.from, z.intro.to], intro: `${esc(moveSentence(z.intro, false))} Jij speelt ${COLOR_NL[z.color].toLowerCase()}: ${goalText(z.result, this.moveCount())}.`, end: z.result.mate ? '' : z.result.text }],
+      small: [[ICON.retry, z.solved ? 'Opnieuw' : 'Zelf doen', () => (z.solved ? this.next(z.p) : this.closeWalk())]],
+      main: ['Volgende', () => this.next(this.missed?.shift()), { green: z.solved }],
+    };
   }
+  // Hoeveel zetten moet je vinden?
+  moveCount() { return Math.ceil((this.pz.p.moves.length - 1) / 2); }
 
   hint() {
     const z = this.pz;
-    const from = z.p.moves[z.k].slice(0, 2);
+    const want = z.p.moves[z.k];
     z.hint++;
     z.clean = false;
+    z.wrong = null;
     if (z.hint === 1) {
       const t = this.theme === 'mix' ? THEMES[mainTheme(z.p.themes)] : null;
-      z.msg = { ok: null, text: `${t ? `${t.tip} ` : ''}Kijk naar je ${PIECE_NAME[z.chess.get(from).type]} (geel).` };
-    } else z.msg = { ok: null, text: 'Speel de zet van de groene pijl.' };
+      z.msg = { ok: null, text: `Hint: de goede zet doe je met je ${PIECE_NAME[z.chess.get(want.slice(0, 2)).type]} op ${want.slice(0, 2)} (geel).${t ? ` ${t.tip}` : ''}` };
+    } else z.msg = { ok: null, text: `Speel de zet van de groene pijl. ${walkSteps(z.chess.fen(), z.p.moves.slice(z.k), z.color)[0].text}` };
     this.update();
     this.showBoard();
   }
 
-  // Speelt de rest van de oplossing af
+  // De oplossing: zelf doorheen stappen
   solution() {
     const z = this.pz;
     z.clean = false;
-    z.shown = true;
-    z.busy = true;
     z.hint = 0;
+    z.wrong = null;
     this.count(false);
-    this.showBoard();
-    const my = ++this.token;
-    const step = () => {
-      if (my !== this.token) return;
-      this.reply();
-      if (z.k >= z.p.moves.length) { z.busy = false; return this.solved(); }
-      z.msg = { ok: null, text: 'Kijk mee op het bord…' };
-      this.update();
-      setTimeout(step, 1000);
-    };
-    step();
+    this.openWalk({ ...this.solutionWalk(z.p.moves.slice(1)), pos: z.k - 1 });
   }
+
+  showWrong() {
+    const z = this.pz;
+    this.openWalk({
+      tabs: [{ label: 'Jouw zet', fen: z.start, ucis: z.wrong.ucis, color: z.color, end: z.result.mate ? 'Zo is het nog geen mat.' : lineResult(z.start, z.wrong.ucis, z.color, { engine: true }).text }],
+      pos: z.wrong.pos, main: ['Probeer opnieuw', () => { z.wrong = null; z.msg = null; this.closeWalk(); }, { green: true }],
+    });
+  }
+
+  render() { this.update(); }
 
   // ---------- snelle ronde ----------
   tick() {
@@ -299,6 +336,7 @@ class PuzzleSession extends BoardSession {
     const want = z.p.moves[z.k];
     if (z.hint === 1) shapes.push({ orig: want.slice(0, 2), brush: 'hint' });
     if (z.hint > 1) shapes.push(arrow(want, 'best'));
+    if (this.walk) { this.renderWalk(); const body = $('#pbody', this.root); body.innerHTML = ''; return this.stats(body); }
     this.syncBoard({
       fen: z.chess.fen(), lastMove: last && [last.from, last.to], shapes,
       movableColor: z.busy || z.solved ? undefined : z.color === 'w' ? 'white' : 'black',
@@ -306,41 +344,58 @@ class PuzzleSession extends BoardSession {
     this.bars();
     const body = $('#pbody', this.root);
     body.innerHTML = '';
+    const hist = z.chess.history();
+    this.strip(z.start, hist.slice(1), null, hist.length - 2);
     if (r) return this.paintRound(body);
 
-    const n = Math.ceil((z.p.moves.length - 1) / 2);
-    const goal = z.p.themes.includes('mateIn1') && this.theme === 'mateIn1' ? 'geef mat in 1' : this.theme === 'mateIn2' ? 'geef mat in 2' : 'zoek de beste zet';
-    body.append(this.coach(`<div class="head">${COLOR_NL[z.color]} aan zet: ${goal}</div>
-      <div>${z.solved ? escRaw(THEMES[mainTheme(z.p.themes)]?.tip || '') : this.theme === 'mix' ? 'Kijk eerst wat de ander net deed. Zoek dan schaakzetten, slagen en dreigingen.' : escRaw(THEMES[this.theme].tip)}</div>`));
-    if (z.msg) body.append(h(`<div class="retry-msg ${z.msg.ok === true ? 'ok' : z.msg.ok === false ? 'no' : ''}">${esc(z.msg.text)}</div>`));
-    body.append(z.solved
-      ? this.actions([
-        [`${ICON.next} Volgende puzzel`, () => this.next(), { cls: 'btn-green big-next' }],
-        [`${ICON.retry} Nog een keer`, () => this.next(z.p)],
-      ])
-      : this.actions([
-        [`${ICON.bulb} Hint`, () => this.hint(), { off: z.busy || z.hint > 1 }],
-        [`${ICON.eye} Toon oplossing`, () => this.solution(), { off: z.busy }],
-      ]));
-    const delta = z.delta ? ` <b class="${z.delta > 0 ? 'up' : 'down'}">${z.delta > 0 ? '+' : ''}${z.delta}</b>` : '';
-    body.append(h(`<div class="pz-stats"><div><span>Jouw puzzelrating</span><b>${this.prog.rating}</b>${delta}</div><div><span>Deze puzzel</span><b>${z.p.rating}</b> ${n === 1 ? '1 zet' : `${n} zetten`}</div></div>`));
+    const n = this.moveCount();
+    const goal = goalText(z.result, n);
+    const goalHead = goal[0].toUpperCase() + goal.slice(1);
+    if (z.msg) {
+      let extra = null;
+      if (z.wrong?.ucis) {
+        extra = h('<div class="bestline"><span class="bl-moves">Zie je niet waarom?</span><button type="button" class="play-line">Bekijk op het bord</button></div>');
+        $('button', extra).addEventListener('click', () => this.showWrong());
+      }
+      this.cloud({ head: z.msg.ok === false ? 'Nog niet goed' : goalHead, mood: z.msg.ok === false ? 'no' : z.msg.ok ? 'ok' : null, html: esc(z.msg.text), extra });
+    } else {
+      const tip = this.theme === 'mix' ? 'Kijk eerst wat die zet doet. Zoek dan naar een schaak, iets om te slaan of iets om aan te vallen.' : THEMES[this.theme].tip;
+      this.cloud({ head: goalHead, html: `Jij speelt ${COLOR_NL[z.color].toLowerCase()}. ${esc(moveSentence(z.intro, false))} ${escRaw(tip)}` });
+    }
+    this.bar({
+      small: [
+        [ICON.bulb, z.hint ? 'Nog een hint' : 'Hint', () => this.hint(), { off: z.busy || z.hint > 1, on: z.hint > 0 }],
+        [ICON.eye, 'Oplossing', () => this.solution(), { off: z.busy }],
+      ],
+      main: ['Overslaan', () => this.next(this.missed?.shift())],
+    });
+    this.stats(body);
+  }
+
+  stats(body) {
+    const z = this.pz;
+    const n = this.moveCount();
+    body.append(h(`<div class="pz-stats"><div><span>Jouw puzzelrating</span><b>${this.prog.rating}</b></div><div><span>Deze puzzel</span><b>${z.p.rating}</b> ${n === 1 ? '1 zet' : `${n} zetten`}</div></div>`));
     if (z.solved) body.append(h(`<p class="muted small"><a href="#/live?fen=${encodeURIComponent(z.start)}">Bekijk deze stelling op het live bord</a> met alle goede zetten.</p>`));
   }
 
   paintRound(body) {
     const r = this.round;
+    const lives = `<span class="pz-lives" aria-label="Nog ${r.lives} fouten over">${'♥'.repeat(r.lives)}<i>${'♥'.repeat(LIVES - r.lives)}</i></span>`;
     if (!r.over) {
-      body.append(h(`<div class="pz-round"><div class="pz-clock" id="pz-clock"></div><div class="pz-score"><b>${r.solved}</b> goed</div><div class="pz-lives" title="Nog ${r.lives} fouten over">${'♥'.repeat(r.lives)}<i>${'♥'.repeat(LIVES - r.lives)}</i></div></div>`));
+      const goal = goalText(this.pz.result, this.moveCount());
+      this.cloud({ head: `<span class="pz-round"><span class="pz-clock" id="pz-clock"></span><span><b>${r.solved}</b> goed</span>${lives}</span>`,
+        html: `<b>Jij speelt ${COLOR_NL[this.pz.color].toLowerCase()}: ${goal}.</b> ${this.pz.msg ? esc(this.pz.msg.text) : ''}` });
       this.paintClock();
-      body.append(this.coach(`<div class="head">${COLOR_NL[this.pz.color]} aan zet</div><div>${this.pz.msg ? esc(this.pz.msg.text) : 'Zoek de beste zet.'}</div>`));
+      this.bar({ main: ['Ronde stoppen', () => this.endRound()] });
       return;
     }
     const best = this.prog.best[r.minutes] || 0;
-    body.append(this.coach(`<div class="head">${r.record ? 'Nieuw record!' : 'Klaar!'} ${r.solved} goed</div><div>${r.lives ? 'De tijd is om.' : `${LIVES} fouten gemaakt.`} ${r.record ? '' : `Je record bij ${r.minutes} minuten is ${best}.`}</div>`));
-    body.append(this.actions([[`${ICON.retry} Nog een ronde`, () => { const { minutes } = r; const { root, list, prog } = this; this.destroy(); active = new PuzzleSession(root, list, prog, { minutes }); }, { cls: 'btn-green big-next' }]]));
-    if (r.missed.length) {
-      body.append(h('<div class="section-title">Hier ging het mis: oefen ze rustig</div>'));
-      body.append(this.actions(r.missed.map((p, i) => [`${ICON.target} Puzzel ${i + 1} (${p.rating})`, () => { this.round = null; this.next(p); }])));
-    }
+    this.cloud({ head: `${r.record ? 'Nieuw record!' : 'Klaar!'} ${r.solved} goed`, mood: r.record ? 'ok' : null,
+      html: `${r.lives ? 'De ronde is afgelopen.' : `Je maakte ${LIVES} fouten, dus de ronde is klaar.`}${r.record || !best ? '' : ` Je record bij ${r.minutes} minuten is ${best}.`}${r.missed.length ? ` ${r.missed.length === 1 ? 'Eén puzzel ging' : `${r.missed.length} puzzels gingen`} mis: met Fouten oefen je die rustig, met uitleg.` : ''}` });
+    this.bar({
+      small: r.missed.length ? [[ICON.target, 'Fouten', () => { this.missed = [...r.missed]; this.round = null; this.next(this.missed.shift()); }]] : [],
+      main: ['Nog een ronde', () => { const { minutes } = r; const { root, list, prog } = this; this.destroy(); active = new PuzzleSession(root, list, prog, { minutes }); }, { green: true }],
+    });
   }
 }

@@ -4,7 +4,8 @@ import { Chess } from '../vendor/chess.js';
 import * as store from './store.js';
 import { $, h, esc as escRaw, figHtml as esc, sanWords, waitPage } from './util.js';
 import { ICON, clsIcon } from './icons.js';
-import { buildGame, formatLine, PIECE_NAME, pvToSan, START_FEN } from '../lib/game.js';
+import { buildGame, PIECE_NAME, START_FEN } from '../lib/game.js';
+import { lineResult, moveSentence, quietLine } from '../lib/walk.js';
 import { reviewGame, fenAt, CLS } from '../lib/review.js';
 import { hanging, flipTurn } from '../lib/exchange.js';
 import { joinNl, mateInOne } from '../lib/move-ideas.js';
@@ -84,9 +85,8 @@ class CoachGame extends BoardSession {
     const my = ++this.token;
     this.live.cancel();
     this.state = 'play'; // play = jij bent, check = coach kijkt, warn = coach houdt je tegen, bot = computer denkt, over
-    this.demo = null;
+    this.walk = null;
     this.hint = null;
-    this.showBest = false;
     this.judge();
     this.update();
     if (this.chess.isGameOver()) return this.finish();
@@ -159,8 +159,7 @@ class CoachGame extends BoardSession {
     this.showBoard();
     const my = ++this.token;
     this.state = 'bot';
-    this.demo = null;
-    this.showBest = false;
+    this.walk = null;
     this.update();
     const t0 = performance.now();
     const fen = this.chess.fen();
@@ -207,23 +206,26 @@ class CoachGame extends BoardSession {
     this.showBoard();
   }
 
-  // Speelt op het bord af wat er na de zet kan gebeuren, en zet daarna alles terug
-  async play(fen, ucis) {
-    const my = ++this.token;
-    const c = new Chess(fen);
-    this.demo = { fen };
-    this.update();
-    this.showBoard();
-    for (const u of ucis) {
-      await sleep(900);
-      if (my !== this.token) return;
-      try { const mv = c.move(uciMove(u)); playMove(mv.san); this.demo = { fen: c.fen(), last: [mv.from, mv.to] }; } catch { break; }
-      this.update();
-    }
-    await sleep(1800);
-    if (my !== this.token) return;
-    this.demo = null;
-    this.update();
+  render() { this.update(); }
+
+  // Waarom ging het mis, en wat was beter? Zelf doorheen stappen.
+  showWhy(mine) {
+    const { before } = this.moves().at(-1);
+    const best = this.positions[before]?.lines[0]?.pv || [];
+    const tab = (label, ucis, end, intro = '') => ({ label, fen: before, ucis, color: this.color, end, intro });
+    const bad = mine.show.line.length > 1 ? mine.show.line : [mine.uci];
+    this.openWalk({
+      tabs: [tab('Jouw zet', bad, lineResult(before, bad, this.color, { engine: true }).text), tab('Beter was', quietLine(before, best), '', esc(`Beter was ${mine.bestSan}. ${mine.bestWhy || ''}`))],
+      pos: 1, small: [[ICON.next, 'Doorspelen', () => this.botMove()]],
+      main: [`${ICON.prev} Zet terug`, () => this.undo(), { green: true }],
+    });
+  }
+  // De partij tot nu toe naspelen
+  showGame(pos) {
+    this.openWalk({
+      tabs: [{ label: 'Jullie partij', fen: START_FEN, ucis: this.moves().map(m => m.from + m.to + (m.promotion || '')), color: this.color }],
+      pos, main: ['Verder spelen', () => this.closeWalk(), { green: true }],
+    });
   }
 
   newGame() {
@@ -248,7 +250,8 @@ class CoachGame extends BoardSession {
   }
 
   update() {
-    const { state, demo } = this;
+    if (this.walk) return this.renderWalk();
+    const { state } = this;
     const last = this.moves().at(-1);
     const mine = this.lastOf(this.color);
     const theirs = this.lastOf(this.color === 'w' ? 'b' : 'w');
@@ -256,34 +259,31 @@ class CoachGame extends BoardSession {
     const shapes = [];
     let squares = [];
     let badge = null; // icoontje op het veld van de zet die nu besproken wordt
-    if (!demo) {
-      if (state === 'warn') {
-        squares = mine.show.squares;
-        shapes.push(...mine.show.arrows);
-        if (this.showBest) shapes.push(arrow(mine.bestUci, 'best'));
-        badge = mine;
-      } else if (state === 'play' || state === 'over') {
-        if (danger) { squares = danger.squares; shapes.push(...danger.arrows); }
-        else if (theirs && !WEAK.includes(theirs.cls) && theirs.uci === last?.from + last?.to + (last?.promotion || '')) { squares = theirs.show.squares; shapes.push(...theirs.show.arrows); }
-        if (this.hint) shapes.push(this.hint.step > 1 ? arrow(this.hint.uci, 'best') : { orig: this.hint.uci.slice(0, 2), brush: 'hint' });
-      }
+    if (state === 'warn') {
+      squares = mine.show.squares;
+      shapes.push(...mine.show.arrows);
+      badge = mine;
+    } else if (state === 'play' || state === 'over') {
+      if (danger) { squares = danger.squares; shapes.push(...danger.arrows); }
+      else if (theirs && !WEAK.includes(theirs.cls) && theirs.uci === last?.from + last?.to + (last?.promotion || '')) { squares = theirs.show.squares; shapes.push(...theirs.show.arrows); }
+      if (this.hint) shapes.push(this.hint.step > 1 ? arrow(this.hint.uci, 'best') : { orig: this.hint.uci.slice(0, 2), brush: 'hint' });
     }
     const holder = $('#bholder', this.root);
     $('#ov', holder).replaceChildren(...(badge ? [clsBadge(badge.cls, badge.to, this.orientation)] : []));
     holder.style.setProperty('--lm', badge ? hexA(CLS[badge.cls].color, 0.55) : 'rgba(255, 255, 51, 0.45)');
     this.syncBoard({
-      fen: demo?.fen || this.chess.fen(), lastMove: demo ? demo.last : last && [last.from, last.to], shapes, squares,
-      movableColor: state === 'play' && !demo ? (this.color === 'w' ? 'white' : 'black') : undefined,
+      fen: this.chess.fen(), lastMove: last && [last.from, last.to], shapes, squares,
+      movableColor: state === 'play' ? (this.color === 'w' ? 'white' : 'black') : undefined,
     });
     this.bars();
     this.panel({ mine, theirs, danger, last });
   }
 
-  flip() { super.flip(); this.update(); }
+  flip() { super.flip(); if (!this.walk) this.update(); }
 
-  // Eén besproken zet: icoon, oordeel en uitleg
-  comment(m, text, extra = '') {
-    return this.coach(`<div class="head">${clsIcon(m.cls, 24)}<span title="${escRaw(sanWords(m.san))}">${m.color === this.color ? 'Jij' : 'Computer'}: ${esc(m.san)} · ${CLS[m.cls].label}</span></div><div>${esc(text)}</div>${extra}`);
+  // Eén besproken zet: { head, icon, html }
+  about(m, text) {
+    return { icon: clsIcon(m.cls, 24), head: `<span title="${escRaw(sanWords(m.san))}">${m.color === this.color ? 'Jij' : 'Computer'}: ${esc(m.san)} · ${CLS[m.cls].label}</span>`, html: esc(text) };
   }
 
   panel({ mine, theirs, danger, last }) {
@@ -291,55 +291,51 @@ class CoachGame extends BoardSession {
     body.innerHTML = '';
     const { state } = this;
     const n = this.moves().length;
+    const undo = [`${ICON.prev} Zet terug`, () => this.undo(), { off: !this.moves().some(m => m.color === this.color) }];
+    this.strip(START_FEN, this.chess.history(), i => { if (state === 'play' || state === 'over') this.showGame(i + 1); }, n - 1);
+    const warn = h(`<label class="check co-warn"><input type="checkbox" ${this.warn ? 'checked' : ''}> Waarschuwingen</label>`);
+    $('input', warn).addEventListener('change', e => { store.setSetting('coachWarn', e.target.checked); this.update(); });
+    body.append(this.actions([[`${ICON.retry} Nieuwe partij`, () => this.newGame()]]), warn);
 
     if (state === 'over') {
       const acc = this.review?.summary?.[this.color]?.accuracy;
-      body.append(this.coach(`<div class="head">${escRaw(playOverText(this.chess, this.color))}</div><div>${acc != null ? `Je nauwkeurigheid was ${acc.toFixed(1).replace('.', ',')}%. ` : ''}Bekijk de partij in de analyse om te zien waar je punten liet liggen.</div>`));
-      body.append(this.actions([
-        [`${ICON.star} Analyseer deze partij`, () => openPractice({ startFen: START_FEN, moves: this.moves(), userColor: this.color, level: this.level }), { cls: 'btn-green big-next' }],
-        [`${ICON.retry} Nieuwe partij`, () => this.newGame()],
-        [`${ICON.prev} Zet terug`, () => this.undo()],
-      ]));
+      this.cloud({ head: escRaw(playOverText(this.chess, this.color)), html: `${acc != null ? `Je nauwkeurigheid was ${acc.toFixed(1).replace('.', ',')}%. ` : ''}Bekijk de partij in de analyse om te zien waar je punten liet liggen.` });
+      this.bar({
+        small: [[ICON.retry, 'Nieuwe', () => this.newGame()], [ICON.undo, 'Zet terug', () => this.undo()]],
+        main: ['Analyseer', () => openPractice({ startFen: START_FEN, moves: this.moves(), userColor: this.color, level: this.level }), { green: true }],
+      });
       return;
     }
     if (state === 'warn') {
-      const before = this.moves().at(-1).before;
-      const best = this.positions[before]?.lines[0]?.pv || [];
-      const line = this.showBest ? `<div class="bestline"><b>Beter was:</b> ${esc(formatLine(before, pvToSan(before, best, 5)))}. ${esc(mine.bestWhy || '')}</div>` : '';
-      body.append(this.comment(mine, bare(mine), line));
-      body.append(this.actions([[`${ICON.prev} Zet terug en probeer opnieuw`, () => this.undo(), { cls: 'btn-green big-next' }]]));
-      body.append(this.actions([
-        ...(mine.show.line.length > 1 ? [[`${ICON.next} Laat zien`, () => this.play(before, mine.show.line), { off: !!this.demo }]] : []),
-        [`${ICON.bulb} ${this.showBest ? 'Verberg' : 'Toon'} beste zet`, () => { this.showBest = !this.showBest; this.update(); }, { off: !!this.demo }],
-        ['Toch doorspelen', () => this.botMove()],
-      ]));
+      this.cloud({ ...this.about(mine, bare(mine)) });
+      this.bar({
+        small: [[ICON.eye, 'Laat zien', () => this.showWhy(mine)], [ICON.next, 'Doorspelen', () => this.botMove()]],
+        main: [undo[0], undo[1], { green: true }],
+      });
       return;
     }
 
+    // Eerst waar je nu iets mee moet: gevaar of een hint, dan de zet van de computer, dan jouw vorige zet
     const wait = { check: 'De coach bekijkt je zet…', bot: 'De computer denkt na…' }[state];
-    if (!n) body.append(this.coach(`<div class="head">Jij speelt ${this.color === 'w' ? 'wit' : 'zwart'}</div><div>${wait || 'Begin met een pion in het midden, zoals e4 of d4. Zo krijgen je lopers en dame ruimte.'}</div>`));
-    if (mine && state !== 'check') body.append(this.comment(mine, bare(mine)));
-    const theirsIsLast = theirs && last && last.color !== this.color && theirs.ply === n;
-    if (state === 'play' && last && last.color !== this.color) {
-      if (!theirsIsLast) body.append(this.coach(`<div class="head">Computer: ${esc(last.san)}</div><div>Jij bent aan zet.</div>`));
-      else if (WEAK.includes(theirs.cls)) body.append(this.comment(theirs, 'Dat was niet de beste zet van de computer. Zie jij hoe je daarvan profiteert?'));
-      else body.append(this.comment(theirs, bare(theirs)));
-    }
-    if (wait && n) body.append(h(`<div class="retry-msg"><span class="spin"></span> ${wait}</div>`));
-    if (danger) body.append(h(`<div class="notice">${esc(danger.text)}</div>`));
+    const items = [];
     if (this.hint) {
-      const type = this.chess.get(this.hint.uci.slice(0, 2))?.type;
-      body.append(h(`<div class="retry-msg">${this.hint.step > 1 ? 'De groene pijl is de beste zet.' : `Kijk eens naar je ${PIECE_NAME[type]} op ${this.hint.uci.slice(0, 2)} (geel).`}</div>`));
+      const from = this.hint.uci.slice(0, 2);
+      items.push(this.hint.step > 1 ? { head: 'Hint', html: 'De groene pijl is de beste zet.' } : { head: 'Hint', html: `Kijk eens wat je kunt met je ${PIECE_NAME[this.chess.get(from)?.type]} op ${from} (geel).` });
     }
-    const playing = state === 'play' && !this.demo;
-    body.append(this.actions([
-      [`${ICON.bulb} Hint`, () => this.showHint(), { off: !playing || this.hint?.step > 1 }],
-      [`${ICON.prev} Zet terug`, () => this.undo(), { off: !this.moves().some(m => m.color === this.color) }],
-      [`${ICON.retry} Nieuwe partij`, () => this.newGame()],
-    ]));
-    const warn = h(`<label class="check co-warn"><input type="checkbox" ${this.warn ? 'checked' : ''}> Waarschuwingen</label>`);
-    $('input', warn).addEventListener('change', e => { store.setSetting('coachWarn', e.target.checked); this.update(); });
-    body.append(warn);
-    if (n) body.append(h('<div class="section-title">Zetten</div>'), h(`<div class="explore-line">${esc(formatLine(START_FEN, this.chess.history()))}</div>`));
+    if (danger) items.push({ head: 'Let op!', mood: 'no', html: esc(danger.text) });
+    if (wait) items.push({ head: `<span class="spin"></span> ${wait}`, html: '' });
+    if (state === 'play' && last && last.color !== this.color) {
+      const judged = theirs?.ply === n;
+      if (!judged) items.push({ head: `Computer: ${esc(last.san)}`, html: `${esc(moveSentence(last, false).replace(/^Je tegenstander/, 'De computer'))} Jij bent aan zet.` });
+      else items.push(this.about(theirs, WEAK.includes(theirs.cls) ? 'Dat was niet de beste zet van de computer. Zie jij hoe je daarvan profiteert?' : bare(theirs)));
+    }
+    if (mine && state !== 'check') items.push(this.about(mine, bare(mine)));
+    if (!n) items.push({ head: `Jij speelt ${this.color === 'w' ? 'wit' : 'zwart'}`, html: wait || 'Begin met een pion in het midden, zoals e4 of d4. Zo krijgen je lopers en dame ruimte.' });
+    const [first, ...rest] = items;
+    this.cloud({ ...(first || { head: 'Jij bent aan zet' }), html: [first?.html, ...rest.map(x => `<div class="s-also"><b>${x.icon || ''}${x.head}</b><br>${x.html}</div>`)].filter(Boolean).join('') });
+    this.bar({
+      small: [[ICON.bulb, 'Hint', () => this.showHint(), { off: state !== 'play' || this.hint?.step > 1, on: !!this.hint }]],
+      main: undo,
+    });
   }
 }
