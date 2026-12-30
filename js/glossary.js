@@ -65,7 +65,7 @@ export const GLOSSARY = {
   },
   bar: {
     title: 'De balk naast het bord',
-    text: 'Dezelfde evaluatie als een balk: hoe meer wit, hoe beter wit staat. In het midden = gelijk. Het getal staat aan de kant van wie voor staat.',
+    text: 'Dezelfde evaluatie als een balk: hoe meer wit, hoe beter wit staat. In het midden = gelijk. Het getal staat aan de kant van wie voor staat en telt in pionnen: 3.0 is ongeveer drie pionnen voorsprong. M4 = mat in 4 zetten.',
   },
   depth: {
     title: 'Analysediepte',
