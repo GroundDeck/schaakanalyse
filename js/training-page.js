@@ -5,8 +5,9 @@ import * as store from './store.js';
 import { $, $$, h, esc as escRaw, figHtml as esc, pieceIcons, waitPage, skeleton } from './util.js';
 import { ICON } from './icons.js';
 import { MODULES, moduleById, buildPuzzlesAsync, recommend, startPosition, randomMateIn1, promotedSafely, kingMoves } from '../lib/training.js';
-import { explainCandidate, candidateClass } from '../lib/explain-move.js';
-import { PIECE_NAME } from '../lib/game.js';
+import { candidateClass } from '../lib/explain-move.js';
+import { walkSteps, lineResult, moveSentence, whyNotMate, escapeMove, whyWrong, quietLine, solvedText, toMove } from '../lib/walk.js';
+import { PIECE_NAME, fenKey } from '../lib/game.js';
 import { BoardSession } from './board-session.js';
 import { uciMove, arrow } from './board-ui.js';
 import { playSound, playMove } from './sound.js';
@@ -228,6 +229,8 @@ class Session extends BoardSession {
   next() {
     this.token++;
     this.live.cancel();
+    this.walk = null;
+    this.readAll = false;
     const m = this.mod;
     if (m.kind === 'endgame') return this.startGame(startPosition(m), null);
     if (m.kind === 'drill') {
@@ -256,10 +259,13 @@ class Session extends BoardSession {
     this.g = null;
     this.pz = null;
     this.cg.set({ fen: '8/8/8/8/8/8/8/8 w - - 0 1', movable: { color: undefined } });
-    const body = $('#pbody', this.root);
-    body.innerHTML = '';
-    body.append(this.coach(`<div class="head">Nog geen oefeningen</div><div>Voor dit onderdeel zoekt de app stellingen in je eigen geanalyseerde partijen, maar die zijn er nog niet. Analyseer eerst een paar partijen (op de pagina <a href="#/">Partijen</a>), dan verschijnen ze hier vanzelf.</div>`));
+    $('#pbody', this.root).innerHTML = '';
+    this.cloud({ head: 'Nog geen oefeningen', html: 'Voor dit onderdeel zoekt de app stellingen in je eigen geanalyseerde partijen, maar die zijn er nog niet. Analyseer eerst een paar partijen (op de pagina <a href="#/">Partijen</a>), dan verschijnen ze hier vanzelf.' });
+    this.strip('8/8/8/8/8/8/8/8 w - - 0 1', []);
+    this.bar({});
   }
+
+  render() { if (this.g) this.updateGame(); else if (this.pz) this.updatePuzzle(); }
 
   players() {
     const mine = this.pz?.p.mine !== false;
@@ -281,7 +287,7 @@ class Session extends BoardSession {
     const chess = new Chess(fen);
     const userColor = chess.turn();
     this.pz = null;
-    this.g = { chess, startFen: fen, puzzle, userColor, thinking: false, over: null, hint: null, mateStart: null, mateLeft: null, adv: null, msg: null };
+    this.g = { chess, startFen: fen, puzzle, userColor, thinking: false, over: null, hint: null, mateStart: null, mateLeft: null, adv: null, msg: null, notes: [], lost: false };
     this.setOrientation(userColor);
     this.updateGame();
     this.estimate();
@@ -407,6 +413,7 @@ class Session extends BoardSession {
         const userPov = g.userColor === 'w' ? 1 : -1;
         if (l.mate !== undefined) { const k = l.mate * userPov; g.mateLeft = k > 0 ? k : null; g.adv = k > 0 ? 9999 : -9999; }
         else { g.mateLeft = null; g.adv = l.cp * userPov; }
+        this.noteTurn(g);
       }
     } catch (e) { console.warn('Computerzet mislukt', e); }
     const wait = 300 + Math.random() * 300 - (performance.now() - t0);
@@ -422,6 +429,13 @@ class Session extends BoardSession {
     }
     if (g.over || this.checkGameOver()) return;
     this.updateGame();
+  }
+
+  // Onthoudt bij welke zet van jou het misging, voor het naspelen
+  noteTurn(g) {
+    const gone = this.mod.goal === 'draw' ? g.adv < -300 : this.mod.goal === 'catch' ? g.adv < 100 : g.adv < 150;
+    if (gone && !g.lost) g.notes[g.chess.history().length - 1] = this.mod.goal === 'draw' ? 'Hier ging het mis: vóór deze zet was het nog remise.' : 'Hier ging het mis: vóór deze zet stond je nog gewonnen.';
+    g.lost = gone;
   }
 
   // Is het doel na de zet van de computer niet meer te halen, of juist lang genoeg volgehouden?
@@ -448,6 +462,9 @@ class Session extends BoardSession {
     g.over = null;
     g.hint = null;
     g.msg = null;
+    this.walk = null;
+    g.notes.length = Math.min(g.notes.length, g.chess.history().length);
+    g.lost = g.notes.some(Boolean);
     playSound('move');
     this.updateGame();
   }
@@ -458,7 +475,10 @@ class Session extends BoardSession {
     g.chess = new Chess(g.startFen);
     g.over = null; g.hint = null; g.msg = null; g.thinking = false;
     g.mateLeft = g.mateStart;
+    g.notes = []; g.lost = false;
+    this.walk = null;
     this.updateGame();
+    this.showBoard();
   }
 
   async hintGame() {
@@ -471,11 +491,79 @@ class Session extends BoardSession {
     this.updateGame();
   }
 
+  // Eindspel tegen een kale koning: dan gaat het om de velden die hij nog heeft
+  get bareKing() { return ['q', 'r', 'rr', 'bb'].includes(this.mod.piece); }
+  gameTab() {
+    const g = this.g;
+    return { label: 'Jouw partij', fen: g.startFen, ucis: g.chess.history({ verbose: true }).map(m => m.from + m.to + (m.promotion || '')), color: g.userColor, box: this.bareKing, notes: g.notes };
+  }
+  // Hoe hoort het? De engine speelt beide kanten vanaf deze stelling.
+  demoTab(fen, label = 'Zo hoort het') {
+    return { label, fen, color: this.g.userColor, box: this.bareKing, ucis: [], intro: 'De computer speelt hier voor beide kanten de beste zetten.', load: t => this.demo(t) };
+  }
+  async demo(t) {
+    const { goal } = this.mod;
+    const c = new Chess(t.fen);
+    const max = goal === 'draw' ? this.mod.hold * 2 : this.bareKing ? 90 : 40;
+    const done = mv => {
+      if (goal === 'promote' && mv.color === t.color && mv.promotion && promotedSafely(c.fen(), mv.to)) t.end = 'Doel gehaald: je nieuwe dame staat veilig.';
+      if (goal === 'catch' && mv.color === t.color && mv.captured) t.end = 'Doel gehaald: de pion is weg.';
+      return !!t.end || c.isGameOver();
+    };
+    const seen = new Set([fenKey(t.fen)]);
+    while (t.ucis.length < max && this.walk?.tabs.includes(t)) {
+      const res = await this.live.analyse(c.fen(), { depth: 40, multipv: this.bareKing ? 1 : 3, movetime: this.bareKing ? 900 : t.ucis.length ? 450 : 1200 });
+      if (!res?.lines?.length) return;
+      // niet in kringetjes: liever een zet naar een stelling die er nog niet was, zolang die ook goed is
+      const score = x => (x.mate !== undefined ? Math.sign(x.mate) * 9000 : x.cp) * (t.color === 'w' ? 1 : -1);
+      const l = res.lines.find(x => {
+        const n = new Chess(c.fen());
+        try { n.move(toMove(x.uci)); } catch { return false; }
+        return score(x) >= score(res.lines[0]) - 300 && !seen.has(fenKey(n.fen()));
+      }) || res.lines[0];
+      const mating = l.mate !== undefined && l.pv.length >= Math.abs(l.mate) * 2 - 1;
+      let stop = false;
+      for (const u of l.pv.slice(0, mating ? 99 : 2)) {
+        let mv;
+        try { mv = c.move(toMove(u)); } catch { break; }
+        t.ucis.push(u);
+        seen.add(fenKey(c.fen()));
+        if (done(mv) || t.ucis.length >= max) { stop = true; break; }
+      }
+      if (stop || !l.pv.length) break;
+      this.walkGrow(t);
+    }
+    if (goal === 'draw' && c.turn()) t.end = c.isDraw() ? 'Remise: doel gehaald.' : 'De pion komt er niet door: zo houd je remise.';
+    else if (!t.end && !c.isGameOver() && t.ucis.length >= max) t.end = 'Op deze manier speel je door tot mat.';
+  }
+  showDemo() {
+    const g = this.g;
+    this.openWalk({
+      tabs: [this.demoTab(g.chess.fen(), 'Zo ga je verder'), this.gameTab()],
+      main: ['Zelf spelen', () => { this.live.cancel(); this.closeWalk(); }, { green: true }],
+    });
+  }
+  // Na afloop: je eigen partij en het voorbeeld naspelen
+  reviewGame(pos = null) {
+    const g = this.g;
+    const own = this.gameTab();
+    const restart = [ICON.retry, 'Opnieuw', () => this.restartGame()];
+    if (!g.over) return this.openWalk({ tabs: [own], pos, main: ['Verder spelen', () => this.closeWalk(), { green: true }] });
+    this.openWalk({
+      tabs: [own, this.demoTab(g.startFen)], pos: pos ?? own.ucis.length,
+      note: pos === null ? { head: g.over.ok ? 'Gelukt!' : 'Nog niet gelukt', mood: g.over.ok ? 'ok' : 'no', html: `${esc(g.over.text)}${g.notes.some(Boolean) ? ' Blader terug om te zien waar het misging.' : ''}` } : null,
+      small: g.over.ok ? [restart] : [restart, [ICON.next, 'Andere', () => this.skip()]],
+      main: g.over.ok ? ['Volgende', () => this.next(), { green: true }] : ['Zet terug', () => this.undoGame(), { green: true }],
+    });
+  }
+
   updateGame() {
     const g = this.g;
     const c = g.chess;
     const hist = c.history({ verbose: true });
     const last = hist[hist.length - 1];
+    if (g.over && !this.walk) { this.gameBody(hist); return this.reviewGame(); }
+    if (this.walk) return this.renderWalk();
     const myTurn = !g.over && !g.thinking && c.turn() === g.userColor;
     const shapes = [];
     if (g.hint) shapes.push(arrow(g.hint, 'best'));
@@ -489,65 +577,58 @@ class Session extends BoardSession {
     this.syncBoard({ fen: c.fen(), lastMove: last ? [last.from, last.to] : undefined, movableColor: myTurn ? (g.userColor === 'w' ? 'white' : 'black') : undefined, shapes });
     this.bars();
 
-    const body = $('#pbody', this.root);
-    body.innerHTML = '';
     const m = this.mod;
-    let status;
-    if (g.over) status = `<div class="retry-msg ${g.over.ok ? 'ok' : 'no'}">${esc(g.over.text)}</div>`;
-    else if (g.thinking) status = '<div>De computer denkt na…</div>';
-    else status = `<div>${last ? `De computer speelde <b>${esc(last.san)}</b>. ` : ''}Jij bent aan zet (${COLOR_NL[g.userColor]}).</div>`;
-    const intro = m.kind === 'endgame'
-      ? m.intro || `Geef mat met je ${PIECE_NAME[m.piece]} en koning. De computer verdedigt zo goed mogelijk.`
-      : `${g.puzzle?.notWon ? 'In de partij won je deze stelling niet. ' : ''}Je staat gewonnen. Maak het af: geef mat, laat niets hangen en zet niet per ongeluk pat.`;
     const zetten = k => `${k} ${k === 1 ? 'zet' : 'zetten'}`;
     let goal = '';
-    if (m.goal === 'promote' && !g.over) {
-      goal = `<div class="words">Doel: zet je pion op de laatste rij (rij ${g.userColor === 'w' ? 8 : 1}), zonder dat hij geslagen wordt.</div>`;
-    } else if (m.goal === 'draw' && !g.over) {
-      goal = `<div class="words">Doel: remise. Houd het ${m.hold} zetten vol${hist.length ? ` (nog ${Math.max(1, m.hold - this.userMoveCount())})` : ''}.</div>`;
-    } else if (m.goal === 'catch' && !g.over) {
-      goal = '<div class="words">Doel: sla de pion zonder je dame te verliezen.</div>';
-    } else if (g.mateStart && !g.over) {
-      goal = `<div class="words">Doel: mat in ${zetten(g.mateStart)} (perfect spel). Jij bent op zet ${this.userMoveCount() + (myTurn ? 1 : 0)}.`;
-      if (hist.length && g.mateLeft) goal += ` Vanaf hier kan het nog in ${zetten(g.mateLeft)}.`;
-      goal += '</div>';
+    if (m.goal === 'promote') goal = `breng je pion naar rij ${g.userColor === 'w' ? 8 : 1} zonder dat hij geslagen wordt.`;
+    else if (m.goal === 'draw') goal = `houd het ${m.hold} zetten vol, dan is het remise${hist.length ? ` (nog ${Math.max(1, m.hold - this.userMoveCount())})` : ''}.`;
+    else if (m.goal === 'catch') goal = 'sla de pion zonder je dame te verliezen.';
+    else if (g.mateStart) {
+      goal = hist.length && g.mateLeft ? `geef mat. Met de beste zetten kan dat vanaf hier in ${zetten(g.mateLeft)}.` : `geef mat. Met de beste zetten kan dat in ${zetten(g.mateStart)}.`;
+    } else goal = 'geef mat, zonder iets weg te geven of pat te zetten.';
+    const parts = [];
+    let mood = null;
+    let head = `Jij bent aan zet (${COLOR_NL[g.userColor]})`;
+    if (g.thinking) head = 'De computer denkt na…';
+    if (g.msg) { parts.push(`<b>${esc(g.msg.text)}</b>`); mood = 'no'; }
+    if (g.hint) {
+      const s = walkSteps(c.fen(), [g.hint], g.userColor, { box: this.bareKing })[0];
+      head = `Hint: ${esc(s.san)}`;
+      parts.push(esc(s.text));
     }
-    body.append(this.coach(`<div class="head">${m.kind === 'endgame' ? `<span class="head-fig">${pieceIcons(m.icon)}</span>` : ICON.star.replace('<svg', '<svg width="20" height="20" style="color:var(--green)"')} ${esc(m.title)}</div>
-      <div>${intro}</div>${status}${goal}`));
-    if (g.msg && !g.over) body.append(h(`<div class="retry-msg no">${esc(g.msg.text)}</div>`));
-    if (kSquares && kSquares.length <= 2 && !g.over) {
-      const list = kSquares.length ? kSquares.join(' en ') : 'geen enkel veld';
-      body.append(h(`<div class="notice">Let op, pat-gevaar: de ${COLOR_NL[other]}e koning heeft nog ${kSquares.length === 1 ? 'maar één veld' : kSquares.length ? 'maar twee velden' : 'geen velden'} (${list}, rood omcirkeld). Heeft hij na jouw zet geen veld meer en staat hij niet schaak? Dan is het pat.</div>`));
+    if (kSquares && kSquares.length <= 2) {
+      parts.push(`<b>Pas op voor pat:</b> de ${COLOR_NL[other]}e koning kan ${kSquares.length ? `alleen nog naar ${kSquares.join(' en ')} (rood)` : 'nergens meer heen'}. Laat hem een veld over, of geef schaak.`);
     }
+    if (!hist.length && !g.hint) {
+      parts.push(m.kind === 'endgame'
+        ? esc(m.intro || `Geef mat met je ${PIECE_NAME[m.piece]} en koning. De computer verdedigt zo goed mogelijk.`)
+        : `${g.puzzle?.notWon ? 'Deze stelling uit je eigen partij won je toen niet. ' : 'Deze stelling komt uit je eigen partij. '}Je staat gewonnen: maak het nu af.`);
+    } else if (!g.thinking && !g.hint && last && last.color !== g.userColor) parts.push(esc(moveSentence(last, false).replace(/^Je tegenstander/, 'De computer')));
+    parts.push(`<b>Doel:</b> ${goal}`);
+    this.cloud({ head, mood, html: parts.join(' ') });
+    this.strip(g.startFen, hist.map(x => x.san), i => { if (!g.thinking) this.reviewGame(i + 1); }, hist.length - 1);
+    this.bar({
+      small: [
+        [ICON.bulb, 'Hint', () => this.hintGame(), { off: !myTurn, on: !!g.hint }],
+        [ICON.eye, 'Voorbeeld', () => this.showDemo(), { off: !myTurn }],
+      ],
+      main: [`${ICON.prev} Zet terug`, () => this.undoGame(), { off: !hist.length }],
+    });
+    this.gameBody(hist);
+  }
 
-    const acts = h('<div class="coach-actions"></div>');
-    const btn = (html, fn, cls = '') => { const b = h(`<button class="btn btn-small ${cls}">${html}</button>`); b.addEventListener('click', fn); acts.append(b); return b; };
-    btn(`${ICON.prev} Zet terug`, () => this.undoGame()).disabled = !hist.length;
-    btn(`${ICON.bulb} Hint`, () => this.hintGame()).disabled = !myTurn;
-    btn(`${ICON.retry} Opnieuw`, () => this.restartGame()).disabled = !hist.length;
-    body.append(acts);
-    const acts2 = h('<div class="coach-actions"></div>');
-    const nx = h(`<button class="btn btn-small ${g.over?.ok ? 'btn-green big-next' : ''}">${ICON.next} ${m.kind === 'endgame' ? 'Nieuwe stelling' : 'Volgende stelling'}</button>`);
-    nx.addEventListener('click', () => (g.over?.ok ? this.next() : this.skip()));
-    acts2.append(nx);
-    body.append(acts2);
-
+  // Onder het bord (telefoon) of in het paneel: wat je minder vaak nodig hebt
+  gameBody(hist) {
+    const g = this.g;
+    const m = this.mod;
+    const body = $('#pbody', this.root);
+    body.innerHTML = '';
+    body.append(this.actions([
+      [`${ICON.retry} Opnieuw beginnen`, () => this.restartGame(), { off: !hist.length }],
+      [`${ICON.next} Andere stelling`, () => this.skip()],
+    ]));
     if (g.puzzle) body.append(this.sourceLine(g.puzzle));
-    if (m.tips) {
-      body.append(h(`<div class="tips"><div class="section-title">Zo doe je het</div><ol>${m.tips.map(t => `<li>${t}</li>`).join('')}</ol></div>`));
-    }
-    if (hist.length) {
-      const line = h('<div class="explore-line"></div>');
-      const startNo = parseInt(g.startFen.split(' ')[5], 10) || 1;
-      const blackFirst = g.startFen.split(' ')[1] === 'b';
-      line.innerHTML = hist.map((mv, i) => {
-        const k = i + (blackFirst ? 1 : 0);
-        const no = startNo + Math.floor(k / 2);
-        const pre = k % 2 === 0 ? `${no}. ` : (i === 0 ? `${no}... ` : '');
-        return `<span>${esc(pre + mv.san)}</span>`;
-      }).join(' ');
-      body.append(h('<div class="section-title">Zetten</div>'), line);
-    }
+    if (m.tips) body.append(h(`<div class="tips"><div class="section-title">Zo doe je het</div><ol>${m.tips.map(t => `<li>${t}</li>`).join('')}</ol></div>`));
   }
 
   sourceLine(p) {
@@ -560,6 +641,7 @@ class Session extends BoardSession {
   // ================= puzzels: mat zien, gratis stukken, blundercheck =================
   startPuzzle(p) {
     this.g = null;
+    this.walk = null;
     const color = p.fen.split(' ')[1];
     this.pz = { p, color, chess: new Chess(p.fen), stage: 0, tries: 0, msg: null, solved: false, showSolution: false, hintSq: null, busy: false, opponentReply: null };
     this.setOrientation(color);
@@ -584,21 +666,27 @@ class Session extends BoardSession {
     playMove(mv.san);
     const uci = mv.from + mv.to + (mv.promotion || '');
     z.hintSq = null;
+    z.wrong = null;
     if (this.isMate()) return this.checkMate(z, uci, mv);
     return this.checkBest(z, fenBefore, uci);
   }
 
   async checkMate(z, uci, mv) {
     const p = z.p;
-    if (z.chess.isCheckmate()) return this.puzzleSolved(z, `Schaakmat met ${mv.san}! ${p.n === 2 && z.stage > 0 ? 'Mat in 2 gevonden.' : ''}`);
+    const line = () => z.chess.history({ verbose: true }).map(m => m.from + m.to + (m.promotion || ''));
+    if (z.chess.isCheckmate()) return this.puzzleSolved(z, { label: 'Oplossing', fen: p.fen, ucis: line(), color: z.color });
     const movesLeft = p.n - z.stage - 1; // zetten die je hierna nog hebt
-    if (movesLeft <= 0) return this.puzzleWrong(z, `${mv.san} is geen mat. ${z.chess.inCheck() ? 'Het is wel schaak, maar de koning kan nog ontsnappen.' : 'Kijk eerst naar alle schaakzetten.'}`);
+    if (movesLeft <= 0) {
+      const out = escapeMove(z.chess, mv);
+      return this.puzzleWrong(z, whyNotMate(z.chess, mv), out ? [...line(), out] : null);
+    }
     // mat in 2: is er na deze zet nog steeds een gedwongen mat?
     z.busy = true;
     z.msg = { ok: null, text: 'Even kijken…' };
     this.updatePuzzle();
     let ok = uci === p.solution[0];
     let reply = ok ? p.solution[1] : null;
+    let pv = [];
     if (!ok || !reply) {
       const my = this.token;
       try {
@@ -609,19 +697,23 @@ class Session extends BoardSession {
         const k = l?.mate !== undefined ? (z.color === 'w' ? l.mate : -l.mate) : null;
         ok = k !== null && k > 0 && k <= movesLeft;
         reply = r.bestmove || l?.uci;
+        pv = l?.pv || [];
       } catch { ok = false; }
     }
     z.busy = false;
-    if (!ok) return this.puzzleWrong(z, `Na ${mv.san} kan de tegenstander ontsnappen. Probeer een zet die de koning echt vastzet (vaak een schaakzet).`);
+    if (!ok) {
+      const answer = reply && walkSteps(z.chess.fen(), [reply], z.color)[0];
+      const why = z.chess.isStalemate() ? whyNotMate(z.chess, mv)
+        : `Na ${mv.san} ontsnapt je tegenstander${answer ? ` met ${answer.san}` : ''}, en dan is er geen mat in ${movesLeft} meer. Zoek een zet waarna de koning bijna geen velden over heeft.`;
+      return this.puzzleWrong(z, why, answer ? [...line(), ...(pv.length ? pv.slice(0, 3) : [reply])] : null);
+    }
+    const my = this.token;
     await sleep(350);
-    if (this.pz !== z) return;
-    try {
-      const r = z.chess.move(uciMove(reply));
-      playMove(r.san);
-      z.opponentReply = r.san;
-    } catch { /* geen antwoord mogelijk */ }
+    if (this.pz !== z || my !== this.token) return;
+    let r = null;
+    try { r = z.chess.move(toMove(reply)); playMove(r.san); } catch { /* geen antwoord mogelijk */ }
     z.stage++;
-    z.msg = { ok: true, text: `Goed! ${mv.san} werkt. De tegenstander speelt ${z.opponentReply || '…'}. Nu nog de matzet.` };
+    z.msg = { ok: true, text: `Goed, ${mv.san} klopt! ${r ? moveSentence(r, false) : ''} Geef nu mat.` };
     this.updatePuzzle();
   }
 
@@ -646,74 +738,143 @@ class Session extends BoardSession {
     const { cls } = candidateClass(best, line, z.color);
     const score = l => { const s = l.mate !== undefined ? (l.mate > 0 ? 10000 - l.mate : -10000 - l.mate) : l.cp; return z.color === 'w' ? s : -s; };
     const cpLoss = score(best) - score(line);
-    const why = explainCandidate(fen, uci, { pv: line.pv, mate: line.mate, cp: line.cp, you: true });
-    const reasons = why.reasons.slice(0, 2).join(' ');
     let ok;
     if (this.mod.id === 'free') ok = uci === best.uci || cpLoss <= 120;
     else ok = uci !== p.playedUci && (uci === best.uci || cpLoss <= 150 || ['best', 'excellent', 'good'].includes(cls));
-    if (ok) return this.puzzleSolved(z, `Goed gevonden! ${why.san}: ${reasons}`);
-    if (this.mod.id === 'safe' && uci === p.playedUci) return this.puzzleWrong(z, `${why.san} speelde je ook in de partij, en daarmee verloor je materiaal. Kijk na je zet: wat kan de tegenstander slaan?`);
-    const hint = this.mod.id === 'free' ? 'Er ligt iets beters klaar. Kijk wat je kunt slaan, en of dat stuk gedekt is.' : 'Daarmee verlies je nog steeds iets. Kijk welke van je stukken aangevallen worden en niet gedekt zijn.';
-    return this.puzzleWrong(z, `${why.san} is nog niet goed genoeg. ${reasons} ${hint}`);
+    const ucis = quietLine(fen, line.pv?.length ? line.pv : [uci]);
+    if (ok) return this.puzzleSolved(z, { label: uci === best.uci ? 'Beste zet' : 'Jouw zet', fen, ucis, color: z.color, engine: true, best: uci === best.uci });
+    const mate = line.mate !== undefined ? (z.color === 'w' ? line.mate : -line.mate) : 0;
+    const why = whyWrong(fen, ucis, z.color, { mate, goal: lineResult(fen, quietLine(fen, best.pv), z.color, { engine: true }) });
+    return this.puzzleWrong(z, `${this.mod.id === 'safe' && uci === p.playedUci ? 'Deze zet speelde je ook in de partij. ' : ''}${why}`, ucis);
   }
 
-  puzzleSolved(z, text) {
+  // De reeksen die je bij deze oefening kunt naspelen; own = jouw eigen (goede) zet
+  puzzleTabs(z, own = null) {
+    const p = z.p;
+    const pv = this.isMate() ? p.solution : quietLine(p.fen, p.lines[0].pv?.length ? p.lines[0].pv : [p.lines[0].uci]);
+    const prev = p.prev ? [p.prev.from, p.prev.to] : undefined;
+    const base = { fen: p.fen, color: z.color, last: prev };
+    const best = { ...base, label: this.isMate() ? 'Oplossing' : 'Beste zet', ucis: pv, intro: this.isMate() ? `Zo geef je mat in ${p.n}.` : '', end: this.isMate() ? '' : lineResult(p.fen, pv, z.color, { engine: true }).text };
+    const replaces = own && (this.isMate() || own.best);
+    const played = p.played && p.played[0] !== pv[0] && p.played[0] !== own?.ucis[0]
+      ? { ...base, label: 'In de partij', ucis: quietLine(p.fen, p.played), intro: 'Zo ging het in de partij.', end: lineResult(p.fen, quietLine(p.fen, p.played), z.color, { engine: true }).text } : null;
+    return [own && { ...own, last: prev }, replaces ? null : best, played, this.leadTab(z)].filter(Boolean);
+  }
+  leadTab(z) {
+    const { lead } = z.p;
+    return lead?.ucis.length ? { label: 'Verloop', fen: lead.fen, ucis: lead.ucis, color: z.color, intro: 'Zo ontstond de stelling in de partij.', end: 'Hier begint de oefening.' } : null;
+  }
+
+  puzzleSolved(z, own) {
     z.solved = true;
-    z.msg = { ok: true, text };
-    if (z.tries === 0) recordSolve(this.mod.id, z.p.id);
-    else recordSolve(this.mod.id, z.p.id, { retried: 1 });
+    recordSolve(this.mod.id, z.p.id, z.tries ? { retried: 1 } : {});
     setTimeout(() => playSound('good'), 300);
     this.updatePuzzle();
+    const result = lineResult(own.fen, own.ucis, z.color, { engine: own.engine });
+    // soms was er al iets kwijt: dan is de beste zet die met de minste schade
+    if (own.engine && result.net < 0) result.text = `Helemaal zonder schade kan het hier niet meer. ${result.text}`;
+    if (own.engine) own.end = result.text;
+    let html = solvedText(walkSteps(own.fen, own.ucis, z.color), result);
+    if (own.engine && !own.best) html += '\nEr was nog een iets betere zet: kijk bij Beste zet.';
+    this.openWalk({
+      tabs: this.puzzleTabs(z, own), pos: z.chess.history().length,
+      note: { head: z.tries || z.peeked ? 'Goed!' : 'Goed, in één keer!', mood: 'ok', html: esc(html).replaceAll('\n', '<br>') },
+      small: [[ICON.retry, 'Opnieuw', () => this.startPuzzle(z.p)]],
+      main: ['Volgende', () => this.next(), { green: true }],
+    });
   }
 
-  puzzleWrong(z, text) {
+  // line = de zetten vanaf het begin van de oefening die laten zien waarom het niet werkt
+  puzzleWrong(z, text, line = null) {
     z.tries++;
     z.msg = { ok: false, text };
+    z.wrong = line;
+    z.wrongPos = z.chess.history().length;
     recordStat(this.mod.id, 'tries');
     playSound('wrong');
     this.updatePuzzle();
-    // na een halve seconde terug naar de beginstelling, zodat je opnieuw kunt proberen
+    // na een seconde terug naar de beginstelling, zodat je opnieuw kunt proberen
     const my = this.token;
     setTimeout(() => {
       if (this.pz !== z || my !== this.token || z.solved) return;
       this.resetPuzzlePosition();
       this.updatePuzzle();
-    }, 900);
+    }, 1000);
+  }
+  backToPuzzle() {
+    this.resetPuzzlePosition();
+    this.pz.msg = null;
+    this.closeWalk();
   }
 
   showSolution() {
     const z = this.pz;
-    this.resetPuzzlePosition();
-    z.showSolution = true;
-    const p = z.p;
-    const uci = this.isMate() ? p.solution[0] : p.lines[0].uci;
-    const l = this.isMate() ? { uci, pv: p.solution, mate: z.color === 'w' ? p.n : -p.n } : p.lines[0];
-    const why = explainCandidate(p.fen, uci, { pv: l.pv, mate: l.mate, cp: l.cp, you: true });
-    z.msg = { ok: null, text: `De oplossing is ${why.san}: ${why.reasons.slice(0, 2).join(' ')} Speel hem op het bord.` };
-    z.solutionUci = uci;
-    this.updatePuzzle();
+    z.peeked = true;
+    this.openWalk({
+      tabs: this.puzzleTabs(z),
+      small: [[ICON.retry, 'Zelf doen', () => this.backToPuzzle()]],
+      main: ['Volgende', () => this.skip()],
+    });
+  }
+  showWrong() {
+    const z = this.pz;
+    this.openWalk({
+      tabs: [{ label: 'Jouw zet', fen: z.p.fen, ucis: z.wrong, color: z.color, end: this.isMate() ? 'Zo is het nog geen mat.' : lineResult(z.p.fen, z.wrong, z.color, { engine: true }).text }],
+      pos: z.wrongPos, main: ['Probeer opnieuw', () => this.backToPuzzle(), { green: true }],
+    });
+  }
+  showLead() {
+    const tab = this.leadTab(this.pz);
+    this.openWalk({ tabs: [tab], pos: 0, main: ['Naar de oefening', () => this.closeWalk()] });
   }
 
   hintPuzzle() {
     const z = this.pz;
     const uci = this.isMate() ? z.p.solution[0] : z.p.lines[0].uci;
+    const say = sq => {
+      z.hintSq = sq;
+      z.msg = { ok: null, text: `Hint: de goede zet doe je met je ${PIECE_NAME[z.chess.get(sq)?.type] || 'stuk'} op ${sq} (geel).` };
+      z.wrong = null;
+      this.updatePuzzle();
+    };
     if (z.stage > 0 && this.isMate()) {
       // na een eigen variant: laat de engine-zet zien vanaf de huidige stelling
       const fen = z.chess.fen();
       this.live.analyse(fen, { depth: 12, multipv: 1, movetime: 800 }).then(res => {
-        if (this.pz !== z || z.chess.fen() !== fen || !res?.lines?.length) return;
-        z.hintSq = res.lines[0].uci.slice(0, 2);
-        this.updatePuzzle();
+        if (this.pz === z && z.chess.fen() === fen && res?.lines?.length) say(res.lines[0].uci.slice(0, 2));
       });
       return;
     }
-    z.hintSq = uci.slice(0, 2);
-    const pieceName = PIECE_NAME[z.chess.get(z.hintSq)?.type] || 'stuk';
-    z.msg = { ok: null, text: `Hint: kijk naar je ${pieceName} (geel omcirkeld).` };
-    this.updatePuzzle();
+    say(uci.slice(0, 2));
+  }
+
+  // Wat is de opdracht? { head, html }
+  task() {
+    const z = this.pz;
+    const p = z.p;
+    const side = COLOR_NL[z.color];
+    if (p.drill) {
+      const tip = p.set === 'r' ? 'Geef schaak langs de rand met je toren. Je koning houdt de rij ervoor dicht.'
+        : p.set === 'q' ? 'Zet je dame vlak naast de koning, op een veld dat je eigen koning dekt. Of geef schaak langs de rand.'
+          : 'Met het ene stuk geef je schaak, met het andere houd je de vluchtvelden dicht.';
+      return { head: 'Geef mat in 1 zet', html: `Jij speelt ${side}. ${tip}` };
+    }
+    if (this.mod.id === 'mate') {
+      const how = p.n === 1 ? 'Zoek een schaak waarna de koning nergens heen kan.' : 'Zoek eerst een zet waarna de koning bijna geen velden meer heeft. Daarna geef je mat.';
+      const played = p.playedSan?.includes('#') ? ' In de partij vond je het mat.' : p.playedSan ? ` In de partij werd ${esc(p.playedSan)} gespeeld en bleef het mat liggen.` : '';
+      return { head: `Geef mat in ${p.n} ${p.n === 1 ? 'zet' : 'zetten'}`, html: `Jij speelt ${side}${p.mine ? '' : `, de kant van ${escRaw(p.opponent || 'je tegenstander')}`}. ${how}${played}` };
+    }
+    if (this.mod.id === 'free') {
+      return { head: 'Wat kun je hier winnen?', html: `Jij speelt ${side}. ${p.prev ? `Je tegenstander speelde net <b>${esc(p.prev.san)}</b>, en dat was een fout. ` : ''}Kijk welke stukken je kunt slaan, en of ze gedekt zijn.${p.tookIt === false && p.playedSan ? ` In de partij speelde je ${esc(p.playedSan)} en miste je deze kans.` : ''}` };
+    }
+    const r = p.played ? lineResult(p.fen, quietLine(p.fen, p.played), z.color, { engine: true }) : null;
+    const cost = r?.net < 0 && r.text ? ` ${esc(r.text)}` : ' Dat kostte je materiaal.';
+    const least = lineResult(p.fen, quietLine(p.fen, p.lines[0].pv), z.color, { engine: true }).net < 0;
+    return { head: least ? 'Beperk de schade' : 'Zoek een veilige zet', html: `Jij speelt ${side}. In de partij speelde je hier <b>${esc(p.playedSan)}</b>.${cost} Kijk eerst welke van je stukken worden aangevallen, en zoek een zet waarbij je ${least ? 'zo weinig mogelijk' : 'niets'} verliest.` };
   }
 
   updatePuzzle() {
+    if (this.walk) return this.renderWalk();
     const z = this.pz;
     const p = z.p;
     const m = this.mod;
@@ -721,43 +882,33 @@ class Session extends BoardSession {
     const last = hist[hist.length - 1];
     const lastMove = last ? [last.from, last.to] : (p.prev ? [p.prev.from, p.prev.to] : undefined);
     const shapes = [];
-    if (z.showSolution && z.solutionUci && !hist.length) shapes.push(arrow(z.solutionUci, 'best'));
     if (z.hintSq) shapes.push({ orig: z.hintSq, brush: 'hint' });
     const canMove = !z.solved && !z.busy && z.chess.turn() === z.color;
     this.syncBoard({ fen: z.chess.fen(), lastMove, movableColor: canMove ? (z.color === 'w' ? 'white' : 'black') : undefined, shapes });
     this.bars();
 
+    const task = this.task();
+    if (z.msg) {
+      let extra = null;
+      if (z.wrong) {
+        extra = h('<div class="bestline"><span class="bl-moves">Zie je niet waarom?</span><button type="button" class="play-line">Bekijk op het bord</button></div>');
+        $('button', extra).addEventListener('click', () => this.showWrong());
+      }
+      this.cloud({ head: z.msg.ok === false ? 'Nog niet goed' : task.head, mood: z.msg.ok === false ? 'no' : z.msg.ok ? 'ok' : null, html: esc(z.msg.text), extra });
+    } else this.cloud(task);
+    this.strip(p.fen, hist.map(x => x.san), null, hist.length - 1);
+    const lead = p.lead?.ucis.length;
+    this.bar({
+      small: [
+        [ICON.bulb, 'Hint', () => this.hintPuzzle(), { off: z.busy, on: !!z.hintSq }],
+        [ICON.eye, 'Oplossing', () => this.showSolution(), { off: z.busy }],
+        ...(lead ? [[ICON.undo, 'Verloop', () => this.showLead(), { off: z.busy }]] : []),
+      ],
+      main: ['Overslaan', () => this.skip()],
+    });
+
     const body = $('#pbody', this.root);
     body.innerHTML = '';
-    const side = COLOR_NL[z.color];
-    let task;
-    if (p.drill) {
-      const tip = p.set === 'r' ? 'Een toren geeft mat langs de rand, als je koning de rij ervoor afsluit.'
-        : p.set === 'q' ? 'De dame kan vlak naast de koning staan, als je eigen koning haar dekt. Of langs de rand.'
-          : 'Eén stuk geeft schaak, het andere sluit de ontsnappingsvelden af.';
-      task = `${side[0].toUpperCase() + side.slice(1)} aan zet: <b>geef mat in 1</b>. ${tip}`;
-    } else if (m.id === 'mate') {
-      const who = p.mine ? '' : `In deze partij kon ${escRaw(p.opponent || 'je tegenstander')} hier mat geven. `;
-      task = `${who}${side[0].toUpperCase() + side.slice(1)} aan zet: <b>geef mat in ${p.n}</b>. Tip: bekijk eerst alle schaakzetten.`;
-      if (p.mine && p.playedSan) task += `<div class="words">In de partij speelde je ${esc(p.playedSan)}${p.playedSan.includes('#') ? '.' : ' en miste je het mat.'}</div>`;
-    } else if (m.id === 'free') {
-      task = `Je tegenstander speelde net <b>${esc(p.prev?.san || '')}</b> en laat daarmee iets hangen. <b>Wat kun je winnen?</b> Begin met: wat kan ik slaan, en is dat stuk gedekt?`;
-      if (p.tookIt === false && p.playedSan) task += `<div class="words">In de partij speelde je ${esc(p.playedSan)} en liet je het liggen.</div>`;
-    } else {
-      task = `In de partij speelde je hier <b>${esc(p.playedSan)}</b> en verloor je materiaal. <b>Vind een zet waarbij alles veilig blijft.</b> Kijk voor je zet: wat valt de tegenstander aan, en wat staat er ongedekt?`;
-    }
-    body.append(this.coach(`<div class="head">${ICON.target.replace('<svg', '<svg width="20" height="20" style="color:var(--green)"')} ${esc(m.title)}</div><div>${task}</div>`));
-    if (z.msg) body.append(h(`<div class="retry-msg ${z.msg.ok === true ? 'ok' : z.msg.ok === false ? 'no' : ''}">${esc(z.msg.text)}</div>`));
-
-    const acts = h('<div class="coach-actions"></div>');
-    const btn = (html, fn, cls = '') => { const b = h(`<button class="btn btn-small ${cls}">${html}</button>`); b.addEventListener('click', fn); acts.append(b); return b; };
-    if (!z.solved) {
-      btn(`${ICON.bulb} Hint`, () => this.hintPuzzle()).disabled = z.busy;
-      btn(`${ICON.eye} Toon oplossing`, () => this.showSolution()).disabled = z.busy;
-    }
-    const nx = btn(`${ICON.next} ${z.solved ? 'Volgende oefening' : 'Overslaan'}`, () => (z.solved ? this.next() : this.skip()), z.solved ? 'btn-green big-next' : '');
-    nx.disabled = false;
-    body.append(acts);
     if (p.drill) {
       const mp = progress().modules?.[m.id] || {};
       body.append(h(`<p class="muted small">${mp.solves?.length || 0}× opgelost. Elke puzzel is nieuw (door de computer gemaakt), dus je kunt eindeloos oefenen.</p>`));

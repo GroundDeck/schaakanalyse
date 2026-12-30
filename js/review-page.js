@@ -22,7 +22,7 @@ import { gameOfReview } from './live-store.js';
 import { createEngine, borrowEngines, returnEngines, poolSize, LiveAnalyser } from './engine-web.js';
 import { playSound, playMove, soundEnabled } from './sound.js';
 import { PRACTICE_EVENT, openPractice, playOverText } from './practice.js';
-import { PREVIEW_BLUE, BRUSHES, markSquares, EVALBAR_HTML, uciMove, arrow, squarePos, clsBadge, paintEvalBar, gameOverText, hexA, graphSvg } from './board-ui.js';
+import { PREVIEW_BLUE, BRUSHES, markSquares, EVALBAR_HTML, uciMove, arrow, squarePos, clsBadge, paintEvalBar, gameOverText, hexA, graphSvg, fitCloud } from './board-ui.js';
 
 const CELEBRATE_MS = 1900; // duur van de animatie bij Briljant/Geweldig/Lastig (gelijk aan css/app.css)
 const PER_POSITION_MS = 2500; // tijdslimiet per stelling bij een volledige partij-analyse
@@ -745,41 +745,8 @@ class ReviewView {
     this.fitVerdict();
   }
 
-  // De uitleg moet in het vak passen, zonder scrollen en zonder dat het bord verspringt: eerst wat kleinere letters.
-  // Past het dan nog niet, dan zoveel regels als er passen, met een knop voor de hele uitleg.
-  // Die klapt het vak naar beneden open, over het bord heen, en het blijft open terwijl je door de zetten loopt.
-  fitVerdict() {
-    const box = $('#verdict', this.root);
-    const txt = $('.txt', box);
-    $('.more-text', box)?.remove();
-    box.classList.remove('open');
-    if (!txt) return;
-    txt.classList.remove('cut');
-    txt.style.cssText = '';
-    const tooLong = () => txt.scrollHeight > txt.clientHeight + 1;
-    for (const size of [14, 13.5, 13, 12.5]) {
-      if (!tooLong()) return;
-      txt.style.fontSize = `${size}px`;
-    }
-    if (!tooLong()) return;
-    const more = h(`<button type="button" class="more-text" aria-expanded="${!!this.readAll}">${this.readAll ? 'Lees minder' : 'Lees alles'}</button>`);
-    more.addEventListener('click', () => {
-      const bubble = $('.bubble', box);
-      const from = bubble.offsetHeight;
-      this.readAll = !this.readAll;
-      this.fitVerdict();
-      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-      bubble.animate([from, bubble.offsetHeight].map(y => ({ height: `${y}px`, minHeight: 0, overflow: 'hidden' })), { duration: 160, easing: 'ease-out' });
-    });
-    txt.after(more);
-    txt.style.fontSize = '13.5px';
-    if (this.readAll) return void box.classList.add('open');
-    const line = parseFloat(getComputedStyle(txt).lineHeight);
-    const room = txt.clientHeight;
-    txt.classList.add('cut');
-    const lines = Math.floor((room + 1) / line);
-    if (lines) txt.style.webkitLineClamp = lines; else txt.style.display = 'none';
-  }
+  // De uitleg moet in het vak passen, zonder scrollen en zonder dat het bord verspringt (js/board-ui.js)
+  fitVerdict() { fitCloud($('#verdict', this.root), this); }
 
   buildStrip() {
     const el = $('#strip', this.root);
