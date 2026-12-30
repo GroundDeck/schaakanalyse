@@ -101,11 +101,11 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
   /* paneel groeit mee met de vrije ruimte naast het bord (breed scherm = breder paneel) */
   --board-max: calc(100vh - 32px - 88px);
   --panel-min: 420px;
-  --panel-w: clamp(var(--panel-min), calc(100vw - var(--rail) - var(--board-max) - 76px), 700px);
+  --panel-w: clamp(var(--panel-min), calc(100vw - var(--rail) - var(--board-max) - 96px), 700px);
   display: flex; gap: 20px; justify-content: center; align-items: flex-start;
   padding: 16px 20px 16px 16px; height: 100vh;
 }
-.board-col { display: flex; flex-direction: column; gap: 6px; --eval-w: 10px; --eval-gap: 8px; --board: min(var(--board-max), calc(100vw - var(--rail) - var(--panel-w) - 76px)); }
+.board-col { display: flex; flex-direction: column; gap: 6px; --eval-w: 30px; --eval-gap: 8px; --board: min(var(--board-max), calc(100vw - var(--rail) - var(--panel-w) - 96px)); }
 /* bord zonder evaluatiebalk (openingen, training): spelersbalken lijnen uit met het bord */
 .board-col:has(.board-wrap > .board-holder:only-child) { --eval-w: 0px; --eval-gap: 0px; }
 .player-bar { display: flex; align-items: center; gap: 9px; height: 36px; padding-left: calc(var(--eval-w) + var(--eval-gap)); min-width: 0; }
@@ -132,12 +132,10 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .evalbar .fill { position: absolute; left: 0; right: 0; bottom: 0; background: var(--text); transition: height .35s ease; }
 .evalbar.flipped .fill { bottom: auto; top: 0; }
 .evalbar .num {
-  position: absolute; left: 0; right: 0; text-align: center; font-size: 11px; font-weight: 700; z-index: 1;
+  position: absolute; left: 0; right: 0; text-align: center; font-size: 13px; line-height: 1.2; font-weight: 700; font-variant-numeric: tabular-nums; z-index: 1;
 }
-/* de smalle balk heeft geen plek voor het getal; dat staat in de uitleg. Op een telefoon wel. */
-@media (min-width: 601px) { .evalbar .num { display: none; } }
-.evalbar .num.bottom { bottom: 4px; color: #403d39; }
-.evalbar .num.top { top: 4px; color: #fff; }
+.evalbar .num.bottom { bottom: 6px; color: #403d39; }
+.evalbar .num.top { top: 6px; color: #fff; }
 
 .board-holder { position: relative; width: var(--board); height: var(--board); flex: none; }
 .board-holder .cg-wrap { width: 100%; height: 100%; }
@@ -713,7 +711,7 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
 @media (orientation: portrait) and (min-width: 901px) and (max-width: 1100px) {
   .review { --pad: 16px; gap: 14px; }
   .board-col, .training-session .board-col { --board: min(calc(100vw - var(--rail) - 2 * var(--pad) - var(--eval-w) - var(--eval-gap)), max(480px, calc(100vh - 470px))); }
-  .panel { max-width: max(498px, calc(100vh - 452px)); } /* = bord + evaluatiebalk */
+  .panel { max-width: max(518px, calc(100vh - 432px)); } /* = bord + evaluatiebalk */
 }
 @supports (width: 1cqw) {
   @media (orientation: portrait) and (min-width: 901px) and (max-width: 1100px) {
@@ -722,8 +720,8 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
 }
 @media (max-width: 600px) {
   .review { --pad: 8px; padding-bottom: 16px; gap: 10px; }
-  .board-col { --eval-w: 18px; --eval-gap: 6px; gap: 5px; }
-  .evalbar .num { font-size: 9px; }
+  .board-col { --eval-w: 26px; --eval-gap: 4px; gap: 5px; }
+  .evalbar .num { font-size: 12px; letter-spacing: -.5px; }
   .player-bar { gap: 8px; }
   .player-bar .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .player-bar .clock { font-size: 15px; padding: 3px 9px; }
