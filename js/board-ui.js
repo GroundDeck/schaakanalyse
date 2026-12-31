@@ -90,9 +90,9 @@ export function graphSvg(review, { width, height, ply = null, me = null, game = 
   const y = wp => (black ? (wp / 100) * H : H - (wp / 100) * H);
   const dotY = wp => Math.max(5, Math.min(H - 5, y(wp))); // een stip aan de rand helemaal in beeld houden
   const pts = wps.map((wp, i) => `${x(i).toFixed(1)},${y(wp).toFixed(1)}`).join(' ');
-  const special = m => m.gold || ([...BAD, ...SPECIAL].includes(m.cls) && m.cls !== 'inaccuracy');
+  const special = m => m.special || ([...BAD, ...SPECIAL].includes(m.cls) && m.cls !== 'inaccuracy');
   const dots = moves.map((m, i) => (special(m)
-    ? `<circle cx="${x(i + 1).toFixed(1)}" cy="${dotY(wps[i + 1]).toFixed(1)}" r="4.5" fill="${CLS[m.cls].color}" stroke="${m.gold ? '#ffd25e' : '#262522'}" stroke-width="${m.gold ? 2 : 1.5}"/>` : '')).join('');
+    ? `<circle cx="${x(i + 1).toFixed(1)}" cy="${dotY(wps[i + 1]).toFixed(1)}" r="4.5" fill="${CLS[m.cls].color}" stroke="${m.special ? '#ffd25e' : '#262522'}" stroke-width="${m.special ? 2 : 1.5}"/>` : '')).join('');
   const cur = ply === null ? '' : `<line x1="${x(ply)}" x2="${x(ply)}" y1="0" y2="${H}" stroke="#5f9b34" stroke-width="2"/>`;
   const white = black ? 0 : H; // de rand waar wit staat
   const box = h(`<div class="graph-box"><svg class="graph" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" height="${H}" role="img" aria-label="Verloop van de partij">
@@ -129,7 +129,7 @@ export function graphSvg(review, { width, height, ply = null, me = null, game = 
     at.firstChild.style.top = `${dotY(wps[i])}px`;
     at.firstChild.style.background = m ? CLS[m.cls]?.color : '#fff';
     tip.innerHTML = `${fen ? `<div class="mini">${miniBoardHtml(fen, { orientation: black ? 'black' : 'white', lastMove: gm ? [gm.from, gm.to] : [] })}</div>` : ''}
-      <div class="gt-text">${m ? `${clsIcon(m.cls, 20, m.gold)}<b>${figHtml(`${m.moveNo}${m.color === 'w' ? '.' : '...'} ${m.san}`)}</b>` : '<b>Begin</b>'}</div>`;
+      <div class="gt-text">${m ? `${clsIcon(m.cls, 20, m.special)}<b>${figHtml(`${m.moveNo}${m.color === 'w' ? '.' : '...'} ${m.san}`)}</b>` : '<b>Begin</b>'}</div>`;
     at.classList.remove('hidden');
     tip.classList.remove('hidden');
     // binnen de grafiek houden, ook aan de randen

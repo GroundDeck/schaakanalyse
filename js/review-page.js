@@ -161,7 +161,7 @@ class ReviewView {
     this.practice = !!extra.practice;
     this.game = parseGame(analysis.pgn);
     this.review = reviewGame(this.game, analysis.positions, reviewOptions(analysis, this.game, { openings }));
-    markSpecial(this.game, this.review, analysis.positions, analysis.playerColor);
+    markSpecial(this.game, this.review, analysis.positions);
     this.n = this.game.moves.length;
     this.times = moveTimes(this.game.moves, analysis.timeControl || this.game.headers.TimeControl); // seconden per zet
     this.ply = 0;
@@ -525,7 +525,7 @@ class ReviewView {
       Object.assign(label.style, { left: `${(col >= 6 ? col : col + 1) * 12.5}%`, top: `${row * 12.5}%`, color: CLS[m.cls].color, animationDelay: delay });
       ov.append(sqEl, label);
     }
-    const b = this.badge(m.cls, m.to, m.gold);
+    const b = this.badge(m.cls, m.to, m.special);
     if (elapsed < CELEBRATE_MS) { b.classList.add('pop'); b.style.animationDelay = `${-Math.round(elapsed)}ms`; }
     this.drawTag(ov, m);
     ov.append(b);
@@ -545,7 +545,7 @@ class ReviewView {
     if (!t || t.key === 'matename') return; // de naam van het mat staat op het bordje van de uitslag
     const { col, row } = this.sqPos(m.to);
     const mine = m.color === this.a.playerColor || !this.a.playerColor;
-    const el = h(`<div class="move-tag ${col > 3 ? 'left' : ''} ${m.gold ? 'gold' : ''}"><span><b>${(!mine && t.theirs) || t.label}</b>${this.tagWon(m)}</span></div>`);
+    const el = h(`<div class="move-tag ${col > 3 ? 'left' : ''} ${m.special ? 'gold' : ''}"><span><b>${(!mine && t.theirs) || t.label}</b>${this.tagWon(m)}</span></div>`);
     Object.assign(el.style, { left: `${(col + 1) * 12.5}%`, top: `${row * 12.5}%`, animationDelay: `${-Math.round(at)}ms` });
     el.style.setProperty('--cls', CLS[m.cls].color);
     el.firstChild.style.animationDelay = el.style.animationDelay;
@@ -855,7 +855,7 @@ class ReviewView {
     const el = $('#strip', this.root);
     this.review.moves.forEach((m, i) => {
       if (m.color === 'w' || i === 0) el.append(h(`<span class="no">${m.moveNo}${m.color === 'w' ? '.' : '...'}</span>`));
-      const b = h(`<button class="mv" data-ply="${m.ply}" title="${escRaw(`${sanWords(m.san)} (${CLS[m.cls].label})`)}">${clsIcon(m.cls, 17, m.gold)}<span>${esc(m.san)}</span></button>`);
+      const b = h(`<button class="mv" data-ply="${m.ply}" title="${escRaw(`${sanWords(m.san)} (${CLS[m.cls].label})`)}">${clsIcon(m.cls, 17, m.special)}<span>${esc(m.san)}</span></button>`);
       b.addEventListener('click', () => this.goTo(m.ply));
       el.append(b);
     });
@@ -1113,7 +1113,7 @@ class ReviewView {
     if (off) body.append(h(`<a class="off-line" href="#/openingen/trainer/${off.line}">Zet ${Math.ceil(off.ply / 2)}: jij speelde <b>${esc(off.san)}</b>, in de trainer is het <b>${esc(off.want)}</b>. <span>Oefen dit</span></a>`));
     // belangrijke momenten
     const pc = this.a.playerColor;
-    const key = r.moves.filter(m => (!pc || m.color === pc) && ((m.gold && m.tag.key !== 'enpassant') || ['blunder', 'mistake', 'miss', ...SPECIAL].includes(m.cls)));
+    const key = r.moves.filter(m => (!pc || m.color === pc) && ((m.special && m.tag.key !== 'enpassant') || ['blunder', 'mistake', 'miss', ...SPECIAL].includes(m.cls)));
     if (key.length) {
       body.append(h(`<div class="section-title">Belangrijke momenten <span class="hint">${pc ? 'van jou' : ''} – klik om erheen te gaan</span>${this.canPractise() ? `<a class="btn btn-small" href="#/training/potje/${encodeURIComponent(this.a.id)}/partij">${ICON.target} Oefen</a>` : ''}</div>`));
       const list = h('<div class="moments"></div>');
@@ -1131,7 +1131,7 @@ class ReviewView {
   canPractise() { return !this.practice && (this.nMoments ??= gameMoments(this.a).length) > 0; }
 
   momentRow(m) {
-    const b = h(`<button class="moment">${clsIcon(m.cls, 20, m.gold)}<span class="mv">${esc(this.moveLabel(m))}</span><span class="txt">${m.special ? `<b class="${m.gold ? 'gold-text' : ''}">${esc(m.tag.label)}${this.tagWon(m)}.</b> ` : ''}${this.linkify(m.brief, m.ply)}</span></button>`);
+    const b = h(`<button class="moment">${clsIcon(m.cls, 20, m.special)}<span class="mv">${esc(this.moveLabel(m))}</span><span class="txt">${m.special ? `<b class="gold-text">${esc(m.tag.label)}${this.tagWon(m)}.</b> ` : ''}${this.linkify(m.brief, m.ply)}</span></button>`);
     b.addEventListener('click', () => { this.mode = 'review'; this.goTo(m.ply); });
     return b;
   }
@@ -1204,7 +1204,7 @@ class ReviewView {
   }
 
   legend() {
-    return h(`<details class="help"><summary>Wat betekenen de symbolen en getallen?</summary><div class="legend" style="margin-top:8px">${CLS_ORDER.map(k => `${clsIcon(k, 20)}<div><b style="color:${CLS[k].color}">${CLS[k].label}</b>: ${esc(CLS_HELP[k])}</div>`).join('')}${goldIcon(20)}<div><b class="gold-text">Speciaal</b>: een zet van jou met een naam, zoals een vork, een offer of een gevangen stuk, die ook echt werkt. Het teken houdt zijn eigen kleur en krijgt een gouden rand.</div></div>
+    return h(`<details class="help"><summary>Wat betekenen de symbolen en getallen?</summary><div class="legend" style="margin-top:8px">${CLS_ORDER.map(k => `${clsIcon(k, 20)}<div><b style="color:${CLS[k].color}">${CLS[k].label}</b>: ${esc(CLS_HELP[k])}</div>`).join('')}${goldIcon(20)}<div><b class="gold-text">Speciaal</b>: een zet met een naam, zoals een vork, een offer of een gevangen stuk, die ook echt werkt. Het teken houdt zijn eigen kleur en krijgt een gouden rand.</div></div>
       <p class="muted" style="font-size:12px">De getallen (+1,0 / −0,5) zeggen wie beter staat: + is goed voor wit, − goed voor zwart, in "pionnen" (+1 = ongeveer één pion voor). M3 = mat in 3. ${info('eval')} Meer uitleg: <a href="#/uitleg">Uitleg</a>.</p></details>`);
   }
 
@@ -1282,7 +1282,7 @@ class ReviewView {
       const retryLine = this.phone && hide && BAD.includes(m.cls) ? '<div class="bestline one"><span class="bl-moves">Zie jij een betere zet?</span><button type="button" class="play-line" data-retry>Probeer opnieuw</button></div>' : '';
       const end = this.endHere();
       const endLine = end ? `<div class="end-line"><b>${esc(end.title)}</b> ${escRaw(this.endSub(end))}</div>` : '';
-      const coach = this.coach(`${endLine}<div class="head">${clsIcon(m.cls, 24, m.gold)}<span class="ttl" title="${escRaw(sanWords(m.san))}">${esc(this.moveLabel(m))} ${VERB[m.cls]}</span>${this.phone && spent !== null ? `<span class="spent" title="Zo lang duurde deze zet">${timeText(spent)}</span>` : ''}<span class="ev ${evClass(ev)}" title="${escRaw(evalWords(ev))}">${esc(fmtEval(ev))}</span>${info('eval')}</div>
+      const coach = this.coach(`${endLine}<div class="head">${clsIcon(m.cls, 24, m.special)}<span class="ttl" title="${escRaw(sanWords(m.san))}">${esc(this.moveLabel(m))} ${VERB[m.cls]}</span>${this.phone && spent !== null ? `<span class="spent" title="Zo lang duurde deze zet">${timeText(spent)}</span>` : ''}<span class="ev ${evClass(ev)}" title="${escRaw(evalWords(ev))}">${esc(fmtEval(ev))}</span>${info('eval')}</div>
         <div class="txt">${text}${this.phone && showLine ? why : ''}${rush}</div>${best}${next}${retryLine}`);
       $('[data-retry]', coach)?.addEventListener('click', () => this.startRetry());
       $$('[data-follow]', coach).forEach(b => b.addEventListener('click', () => { const { ucis } = follow[b.dataset.follow]; this.startExplore(after, ucis[0], ucis); }));
@@ -1420,7 +1420,7 @@ class ReviewView {
     if (ms[0]?.color === 'b') { el.append(h(`<div class="no">${ms[0].moveNo}.</div>`), h('<div class="mv"></div>')); }
     for (const m of ms) {
       if (m.color === 'w') el.append(h(`<div class="no">${m.moveNo}.</div>`));
-      const cell = h(`<div class="mv ${m.ply === this.ply && !this.explore ? 'cur' : ''}" title="${escRaw(`${m.moveNo}${m.color === 'w' ? '.' : '...'} ${sanWords(m.san)} (${CLS[m.cls]?.label || ''})`)}">${clsIcon(m.cls, 18, m.gold)}<span>${esc(m.san)}</span></div>`);
+      const cell = h(`<div class="mv ${m.ply === this.ply && !this.explore ? 'cur' : ''}" title="${escRaw(`${m.moveNo}${m.color === 'w' ? '.' : '...'} ${sanWords(m.san)} (${CLS[m.cls]?.label || ''})`)}">${clsIcon(m.cls, 18, m.special)}<span>${esc(m.san)}</span></div>`);
       cell.addEventListener('click', () => { if (this.mode === 'summary') this.mode = 'review'; this.goTo(m.ply); });
       el.append(cell);
     }
