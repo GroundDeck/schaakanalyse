@@ -467,7 +467,9 @@ class ReviewView {
         dests.get(mv.from).push(mv.to);
       }
     }
-    const hang = this.preview || this.play || this.retry || this.mode !== 'review' ? [] : this.loose(fen, lastMove);
+    const hang = this.preview || this.play || this.retry || this.mode !== 'review' ? [] : this.loose(fen, lastMove)
+      // het stuk dat nu zelf gaat slaan (rode pijl) staat niet in gevaar, het deelt juist uit
+      .filter(p => p.now || !shapes.some(s => s.brush === 'bad' && s.orig === p.square));
     this.cg.set({ fen, turnColor: turn, lastMove, check: chess.inCheck() ? turn : false, movable: { color: movable, dests }, highlight: { custom: markSquares([...hang.filter(p => !squares.some(([sq]) => sq === p.square)).map(p => [p.square, p.now ? 'hang' : 'hang-soon']), ...squares]) } });
     this.cg.setAutoShapes(shapes);
     this.cg.fxHang(hang.map(p => p.square));

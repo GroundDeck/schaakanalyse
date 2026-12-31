@@ -300,7 +300,7 @@ export class BoardSession {
         dests.get(mv.from).push(mv.to);
       }
     }
-    this.cg.set({ fen, turnColor: turn, lastMove, check: chess.inCheck() ? turn : false, movable: { color: movableColor, dests }, highlight: { custom: markSquares([...squares, ...shapes.filter(s => s.brush === 'hint').map(s => [s.orig, 'hint'])]) } });
+    this.cg.set({ fen, turnColor: turn, lastMove, check: chess.inCheck() ? turn : false, movable: { color: movableColor, dests }, highlight: { custom: markSquares(squares) } });
     this.cg.setAutoShapes(shapes);
   }
 

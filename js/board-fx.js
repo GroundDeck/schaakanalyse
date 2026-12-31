@@ -250,7 +250,7 @@ export function attachFx(cg) {
     act(pieceAt(cg, king), [0, -k, k, -k * 0.7, k * 0.5, 0].map(p => ({ transform: `translateX(${p}%)` })), { duration: 340, delay: wait + 90 });
   }
 
-  // Stukken die geslagen kunnen worden zonder dat het iets terugkost: ze komen even omhoog en trillen, een paar keer.
+  // Stukken die geslagen kunnen worden zonder dat het iets terugkost: ze komen één keer even omhoog en trillen (vaker leidt af).
   // Het veld eronder kleurt rood zolang de stelling er staat (css: mark-hang), zodat je het ook ziet als je net niet keek.
   // Mag bij elke hertekening opnieuw gevraagd worden: dezelfde velden lopen gewoon door.
   cg.fxHang = squares => {
@@ -264,11 +264,11 @@ export function attachFx(cg) {
     const big = lv.grow > 1.2;
     const r = big ? 11 : 5;
     const up = big ? 1.14 : 1.05;
-    const at = [0, 0.05, 0.1, 0.16, 0.22, 0.28, 0.34, 0.4, 1];
+    const at = [0, 0.12, 0.25, 0.4, 0.55, 0.7, 0.85, 1];
     for (const sq of squares) {
       const el = pieceAt(cg, sq);
       if (!el) continue;
-      const a = el.animate([0, -r, r, -r, r, -r * 0.7, r * 0.4, 0, 0].map((d, i) => ({ transform: `scale(${i && i < 7 ? up : 1}) rotate(${d}deg)`, offset: at[i] })), { composite: 'add', duration: 1900, iterations: 4, delay: lv.move + 250 });
+      const a = el.animate([0, -r, r, -r, r, -r * 0.7, r * 0.4, 0].map((d, i) => ({ transform: `scale(${i && i < 7 ? up : 1}) rotate(${d}deg)`, offset: at[i] })), { composite: 'add', duration: 760, delay: lv.move + 250 });
       hangers.push(a);
       running.push(() => a.cancel());
     }

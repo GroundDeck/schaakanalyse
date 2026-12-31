@@ -305,12 +305,12 @@ cg-board square.mark-hang, cg-board square.mark-hang-soon { background-image: ra
 /* cirkels en pijlen die je zelf tekent: standaard dun en half doorzichtig, op een bruin bord zag je ze amper */
 .cg-wrap .cg-shapes { opacity: .92; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px rgba(0, 0, 0, .6)); }
 .cg-wrap .cg-shapes circle { stroke-width: .11; }
-/* hint: het veld kleurt mee onder het stuk, de ring (js/arrows.js) komt er kort in beeld ploffen */
-cg-board square.mark-hint { background-color: rgba(30, 136, 255, 0.62); }
+/* hint: een blauwe schijf met witte rand achter het stuk (js/arrows.js), die er kort in beeld ploft */
 .hint-ring { animation: hint-ring .45s cubic-bezier(.3, 1.5, .5, 1) both; }
-.hint-ring .edge { stroke: #14130f; }
-.hint-ring .light { stroke: #fff; }
-.hint-ring .ink { stroke: #1277ee; }
+.hint-ring .edge { fill: #14130f; fill-opacity: .55; }
+.hint-ring .light { fill: #fff; }
+.hint-ring .ink { fill: #3d94f6; }
+.cg-wrap cg-board > svg.arrow-layer { z-index: 1; }
 @keyframes hint-ring { from { transform: scale(1.7); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .hint-ring { animation: none; } }
 /* spoor van een lange zet, lijn bij schaak, ring bij mat (js/board-fx.js): onder de stukken */
