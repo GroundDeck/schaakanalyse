@@ -1412,6 +1412,21 @@ cg-board square.cam-doubt { background-color: rgba(247, 192, 69, .55); box-shado
   .home-tools .btn:not(.icon-btn) { padding: 0 11px; gap: 6px; }
 }
 
+/* ---------- een moment delen (js/share-gif.js) ---------- */
+.share { display: grid; gap: 14px; }
+.share-view { width: 100%; max-width: min(100%, calc(58dvh * 512 / 604)); margin: 0 auto; border-radius: 12px; overflow: hidden; background: var(--panel-2); display: grid; place-items: center; }
+.share-view img { width: 100%; display: block; }
+.share-view .progress { width: 60%; }
+.share-pick { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -4px; padding: 2px 4px; }
+.share-pick button { flex: none; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 13px 6px 10px; border-radius: 12px; background: var(--panel-2); text-align: left; }
+.share-pick button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--green); }
+.share-pick span { display: grid; line-height: 1.25; font-size: 14px; white-space: nowrap; }
+.share-pick small { color: var(--text-3); font-size: 12.5px; }
+.share-pick > button > svg { width: 20px; height: 20px; flex: none; }
+.share-go { display: flex; gap: 10px; min-height: 48px; }
+.share-go .btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; text-decoration: none; }
+.share-go svg { width: 19px; height: 19px; }
+
 /* ---------- openingstrainer (js/opening-trainer.js, js/opening-session.js) ---------- */
 .go-row { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 11px 14px; border-radius: var(--radius-s); background: var(--panel); text-decoration: none; }
 .go-row:hover { background: var(--panel-2); }
