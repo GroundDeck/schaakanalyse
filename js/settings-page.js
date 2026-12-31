@@ -28,6 +28,7 @@ export function renderSettings(app) {
       <div class="set-row"><span><label for="notation">Zetten in tekst</label> ${info('notation')}</span><select id="notation">${options([['fig', 'Icoon'], ['both', 'Icoon en letter'], ['letters', 'Letter (Nf3)']], set('notation'))}</select></div>
       <div class="set-row"><span>Voorbeeld</span><b id="not-ex"></b></div>
       <div class="set-row"><label for="lively">Bewegende stukken</label><span class="set-sound"><button type="button" class="btn icon-btn" id="lively-demo" aria-label="Laat zien" title="Laat zien">${ICON.play}</button><select id="lively">${options(LIVELY, set('lively'))}</select></span></div>
+      <div class="set-row"><label for="hang-wiggle">Hangende stukken trillen bij het terugkijken</label><input type="checkbox" class="switch" id="hang-wiggle" ${set('hangWiggle') ? 'checked' : ''}></div>
       <div class="set-row"><label for="sound">Geluid</label><input type="checkbox" class="switch" id="sound" ${set('sound') ? 'checked' : ''}></div>
       <div class="set-row"><label for="sound-set">Klank van de stukken</label><span class="set-sound"><button type="button" class="btn icon-btn" id="sound-demo" aria-label="Laat horen" title="Laat horen">${ICON.play}</button><select id="sound-set">${options(SOUND_SETS.map(s => [s.id, s.label]), set('soundSet'))}</select></span></div>
     </div><div class="mini" aria-hidden="true"><div class="cg-wrap" id="set-board"></div></div></div></div>
@@ -58,6 +59,7 @@ export function renderSettings(app) {
     cg.set({ animation: { enabled: true } });
     demoT = setTimeout(() => cg.set({ fen: EXAMPLE[1], lastMove: ['c4', 'f7'], check: 'black' }), 350);
   };
+  on('#hang-wiggle', el => store.setSetting('hangWiggle', el.checked));
   on('#lively', el => { store.setSetting('lively', el.value); demo(); });
   $('#lively-demo', app).addEventListener('click', demo);
   on('#sound', el => store.setSetting('sound', el.checked));

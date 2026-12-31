@@ -31,6 +31,11 @@ async function progress() {
   return { n: 0, seen: [], themes: {}, best: {}, ...p, rating: p?.rating || startRating(await store.myRating()) };
 }
 
+export async function puzzleData() {
+  const [list, prog] = await Promise.all([puzzles(), progress()]);
+  return { list, prog };
+}
+
 export function cleanupPuzzles() {
   active?.destroy();
   active = null;
@@ -75,15 +80,16 @@ function renderChoice(root, list, prog) {
   </div>`;
 }
 
-class PuzzleSession extends BoardSession {
-  constructor(root, list, prog, { theme = 'mix', minutes = 0 }) {
+export class PuzzleSession extends BoardSession {
+  constructor(root, list, prog, { theme = 'mix', minutes = 0, mix = null, easy = 0 }) {
     super(root, {
       title: minutes ? `Snelle ronde: ${minutes} minuten` : theme === 'mix' ? 'Puzzels' : `Puzzels: ${THEMES[theme].title}`,
-      icon: ICON.target, back: '#/training/puzzels',
+      icon: ICON.target, back: '#/training/puzzels', mix,
     });
     this.list = list;
     this.prog = prog;
     this.theme = theme;
+    this.easy = easy; // zoveel makkelijker dan je rating (opwarmen)
     if (minutes) {
       this.round = { minutes, end: Date.now() + minutes * 60000, solved: 0, lives: LIVES, missed: [], over: false };
       this.clockT = setInterval(() => this.tick(), 250);
@@ -105,7 +111,7 @@ class PuzzleSession extends BoardSession {
     this.walk = null;
     this.readAll = false;
     const r = this.round;
-    const p = puzzle || pickPuzzle(this.list, r ? roundRating(this.prog.rating, r.solved) : this.prog.rating, this.prog.seen);
+    const p = puzzle || pickPuzzle(this.list, r ? roundRating(this.prog.rating, r.solved) : this.prog.rating - this.easy, this.prog.seen);
     const seen = this.prog.seen.filter(id => id !== p.id);
     this.prog.seen = [...seen, p.id].slice(-SEEN_MAX);
     const chess = new Chess(p.fen);
@@ -123,6 +129,13 @@ class PuzzleSession extends BoardSession {
       this.pz.busy = false;
       this.update();
     }, r ? 350 : 700);
+  }
+
+  go() {
+    if (!this.mix) return this.next(this.missed?.shift());
+    this.token++;
+    this.live.cancel();
+    this.mix.next();
   }
 
   // De tegenstander speelt de volgende zet uit de oplossing
@@ -184,6 +197,7 @@ class PuzzleSession extends BoardSession {
     const z = this.pz;
     const r = this.round;
     z.clean = false;
+    this.mix?.tried();
     playSound('wrong');
     this.count(false);
     if (r) {
@@ -236,6 +250,7 @@ class PuzzleSession extends BoardSession {
     const r = this.round;
     this.count(z.clean);
     z.solved = true;
+    this.mix?.done(z.clean);
     setTimeout(() => playSound('good'), 250);
     if (r) {
       r.solved++;
@@ -261,7 +276,7 @@ class PuzzleSession extends BoardSession {
     return {
       tabs: [{ label: 'Oplossing', fen: z.start, ucis, color: z.color, last: [z.intro.from, z.intro.to], intro: `${esc(moveSentence(z.intro, false))} Jij speelt ${COLOR_NL[z.color].toLowerCase()}: ${goalText(z.result, this.moveCount())}.`, end: z.result.mate ? '' : z.result.text }],
       small: [[ICON.retry, z.solved ? 'Opnieuw' : 'Zelf doen', () => (z.solved ? this.next(z.p) : this.closeWalk())]],
-      main: ['Volgende', () => this.next(this.missed?.shift()), { green: z.solved }],
+      main: ['Volgende', () => this.go(), { green: z.solved }],
     };
   }
   // Hoeveel zetten moet je vinden?
@@ -287,6 +302,7 @@ class PuzzleSession extends BoardSession {
     z.clean = false;
     z.hint = 0;
     z.wrong = null;
+    this.mix?.tried();
     this.count(false);
     this.openWalk({ ...this.solutionWalk(z.p.moves.slice(1)), pos: z.k - 1 });
     this.walkTo(z.k); // meteen de goede zet spelen
@@ -368,7 +384,7 @@ class PuzzleSession extends BoardSession {
         [ICON.bulb, z.hint ? 'Nog een hint' : 'Hint', () => this.hint(), { off: z.busy || z.hint > 1, on: z.hint > 0 }],
         [ICON.eye, 'Oplossing', () => this.solution(), { off: z.busy }],
       ],
-      main: ['Overslaan', () => this.next(this.missed?.shift())],
+      main: ['Overslaan', () => this.go()],
     });
     this.stats(body);
   }
