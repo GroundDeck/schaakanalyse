@@ -33,7 +33,7 @@ Analyse van je **afgelopen** chess.com-partijen, zoals Game Review, maar gratis 
 - **Bord zoals je gewend bent:** kies je bordkleur (groen, bruin, blauw …) en stukken (standaard onze eigen set *Helder*). Paardenpijlen lopen als een L, oranje pijlen laten tactiek zien (vork, aftrekschaak, penning), en Briljante/Geweldige/Lastige zetten krijgen een korte animatie. Met **Overzicht** (of de toets O) ga je terug naar de belangrijke momenten.
 - **Levendige stukken:** een stuk schuift snel met een kort spoor achter zich aan, een geslagen stuk wordt groot en lost op, een pion schuift door en wordt dan pas dame. Bij schaak licht de lijn naar de koning op en bij mat valt hij om. Kijk je een partij terug, dan trillen stukken die zomaar geslagen kunnen worden. Te druk? Kies bij Instellingen *Rustig* of *Uit*.
 - **Naam bij tactiek:** maakt een zet een vork, penning, spies of aftrekaanval die ook bij de beste verdediging materiaal wint, dan klapt het icoontje even uit met de naam en wat het oplevert ("Vork, wint de toren"). Ook bij mat in een paar zetten en een gratis dame of toren. Uit te zetten bij Instellingen.
-- Echte houtgeluiden bij zetten, met keuze uit drie klanken.
+- Echte houtgeluiden bij zetten, met keuze uit drie klanken. Op een iPhone kun je kiezen of je ze ook in de stille modus hoort.
 
 **Waar draait de engine?** In je eigen browser, op je eigen computer (WebAssembly in Web Workers). GitHub levert alleen de bestanden; er gaat geen partij of zet naar een server. Hoe sneller je computer, hoe sneller de analyse.
 

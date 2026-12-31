@@ -26,7 +26,7 @@ import * as store from './store.js';
 import { favorites, toggleFavorite, starButton, setStar, noteBox } from './favorites.js';
 import { gameOfReview } from './live-store.js';
 import { createEngine, borrowEngines, returnEngines, poolSize, LiveAnalyser } from './engine-web.js';
-import { playSound, playMove, soundEnabled } from './sound.js';
+import { playSound, playMove, soundEnabled, wake as wakeSound } from './sound.js';
 import { offLine } from './opening-trainer.js';
 import { openShare } from './share-gif.js';
 import { PRACTICE_EVENT, openPractice, playOverText } from './practice.js';
@@ -262,7 +262,7 @@ class ReviewView {
       const on = !soundEnabled();
       store.setSetting('sound', on);
       for (const x of $$('[data-snd]', this.root)) x.innerHTML = on ? ICON.sound : ICON.mute;
-      if (on) playSound('move');
+      if (on) { wakeSound(); playSound('move'); }
     });
     this.buildStrip();
     // klikbare zetten in de uitleg: één keer luisteren op het hele paneel (en op de uitspraak boven het bord)
@@ -466,18 +466,20 @@ class ReviewView {
         dests.get(mv.from).push(mv.to);
       }
     }
-    this.cg.set({ fen, turnColor: turn, lastMove, check: chess.inCheck() ? turn : false, movable: { color: movable, dests }, highlight: { custom: markSquares(squares) } });
+    const hang = this.preview || this.play || this.retry || this.mode !== 'review' ? [] : this.loose(fen, lastMove);
+    this.cg.set({ fen, turnColor: turn, lastMove, check: chess.inCheck() ? turn : false, movable: { color: movable, dests }, highlight: { custom: markSquares([...hang.filter(p => !squares.some(([sq]) => sq === p.square)).map(p => [p.square, p.now ? 'hang' : 'hang-soon']), ...squares]) } });
     this.cg.setAutoShapes(shapes);
-    this.cg.fxHang(this.preview || this.play || this.retry || this.mode !== 'review' ? [] : this.loose(fen, lastMove));
+    this.cg.fxHang(hang.map(p => p.square));
     this.drawOverlay();
   }
 
-  // Stukken (geen pionnen) die nu zomaar geslagen kunnen worden. Wie net iets sloeg telt niet mee: terugslaan is gewoon ruilen.
+  // Stukken (geen pionnen) die zomaar geslagen kunnen worden. Wie net iets sloeg telt niet mee: terugslaan is gewoon ruilen.
+  // now = de ander is aan zet en kan het stuk meteen pakken; anders kun je het nog redden.
   loose(fen, lastMove) {
     if (!store.setting('hangWiggle')) return [];
     const m = this.explore ? this.explore.chess.history({ verbose: true }).at(-1) : this.game.moves[this.ply - 1];
     const took = m?.captured || m?.san?.includes('x') ? lastMove?.[1] : null;
-    return [...hanging(fen, 'w'), ...hanging(fen, 'b')].filter(p => p.type !== 'p' && p.square !== took).map(p => p.square);
+    return [...hanging(fen, 'w'), ...hanging(fen, 'b')].filter(p => p.type !== 'p' && p.square !== took).map(p => ({ square: p.square, now: p.color !== fen.split(' ')[1] }));
   }
 
   // Tactiekpijlen voor zet `ply` van de partij (onthouden per zet)
