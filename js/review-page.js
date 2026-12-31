@@ -19,7 +19,8 @@ import { hanging } from '../lib/exchange.js';
 import { gameMoments } from '../lib/training.js';
 import { gameRating, skillGrades, baseline, SKILLS, SKILL_NL } from '../lib/skills.js';
 import { info } from './glossary.js';
-import { BOT_LEVELS, levelById, levelForRating, pickBotMove } from '../lib/bot.js';
+import { levelById, levelForRating, levelOptions } from '../lib/bot.js';
+import { opponentMove, fensOf } from './opponent.js';
 import { clsIcon, goldIcon, CLS_HELP, ICON, resultIcon } from './icons.js';
 import { $, $$, h, esc as escRaw, nl, fmtClock, evalWords, evClass, figHtml as esc, sanWords, matDiff, rateDiff } from './util.js';
 import * as store from './store.js';
@@ -1714,8 +1715,10 @@ class ReviewView {
     this.preview = null;
     this.retry = null;
     this.explore = null;
+    // de partij tot hier telt mee: een menselijke tegenstander kijkt ook naar de zetten ervoor
+    const fens = [this.game.moves[0]?.fenBefore, ...this.game.moves.map(m => m.fenAfter)];
     this.play = {
-      chess, startFen: fen, userColor, level: levelById(this.playLevelId || suggested.id), suggested: oppRating ? suggested.id : null,
+      chess, startFen: fen, before: fens.slice(0, Math.max(0, fens.indexOf(fen))), userColor, level: levelById(this.playLevelId || suggested.id), suggested: oppRating ? suggested.id : null,
       thinking: false, hint: null, hints: 0, showEval: false, ev: null, over: null, token: 0, lastBotSan: null,
       prevOrientation: this.orientation,
     };
@@ -1767,9 +1770,7 @@ class ReviewView {
     const t0 = performance.now();
     let res = null;
     try {
-      this.botEngine ||= createEngine();
-      const eng = await this.botEngine;
-      res = await pickBotMove(eng, p.chess.fen(), p.level);
+      res = await opponentMove(() => (this.botEngine ||= createEngine()), fensOf(p.chess, p.before), p.level);
     } catch (e) {
       console.warn('Computerzet mislukt', e);
     }
@@ -1875,8 +1876,7 @@ class ReviewView {
     this.say(body, this.coach(`<div class="head">${ICON.bot.replace('<svg', '<svg width="22" height="22" style="color:var(--green)"')} Speel tegen de computer</div><div class="txt">${status}
       ${p.hint ? '<div class="words">Hint: de groene pijl is de beste zet volgens de engine.</div>' : ''}</div>`));
 
-    const opts = BOT_LEVELS.map(l => `<option value="${l.id}" ${l.id === p.level.id ? 'selected' : ''}>${l.label}${l.id === p.suggested ? ' (niveau tegenstander)' : ''}</option>`).join('');
-    const settings = h(`<div class="play-settings"><label>Niveau computer <select>${opts}</select></label><div class="you">Jij speelt <span class="colordot ${p.userColor}"></span><b>${youW ? 'wit' : 'zwart'}</b></div></div>`);
+    const settings = h(`<div class="play-settings"><label>Niveau computer <select>${levelOptions(p.level.id, { [p.suggested]: ' (niveau tegenstander)' })}</select></label><div class="you">Jij speelt <span class="colordot ${p.userColor}"></span><b>${youW ? 'wit' : 'zwart'}</b></div></div>`);
     $('select', settings).addEventListener('change', e => {
       p.level = levelById(e.target.value);
       this.playLevelId = p.level.id;
@@ -1915,7 +1915,7 @@ class ReviewView {
       line.append(...this.lineSpans(p.startFen, sans, null));
       body.append(line);
     }
-    body.append(h(`<p class="muted small">Het niveau is een benadering. Op ~300 tot ~1100 maakt de computer expres fouten, ongeveer zo vaak als spelers van dat niveau (op ~300: ongeveer 1 op de 11 zetten een blunder). Vanaf ~1500 gebruikt hij de ingebouwde sterkteregeling van Stockfish.${p.hints ? ` Hints gebruikt: ${p.hints}.` : ''}</p>`));
+    body.append(h(`<p class="muted small">Het niveau is een benadering. Tot en met ~1500 speelt de computer zoals mensen op dat niveau: hij leerde het van miljoenen echte partijen, ook de fouten. Daarboven is het Stockfish.${p.hints ? ` Hints gebruikt: ${p.hints}.` : ''}</p>`));
   }
 }
 

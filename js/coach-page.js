@@ -9,7 +9,8 @@ import { lineResult, moveSentence, quietLine } from '../lib/walk.js';
 import { reviewGame, fenAt, CLS } from '../lib/review.js';
 import { hanging, flipTurn } from '../lib/exchange.js';
 import { joinNl, mateInOne } from '../lib/move-ideas.js';
-import { BOT_LEVELS, levelById, levelForRating, pickBotMove } from '../lib/bot.js';
+import { levelById, levelForRating, levelOptions } from '../lib/bot.js';
+import { opponentMove, fensOf, warmOpponent } from './opponent.js';
 import { BoardSession } from './board-session.js';
 import { uciMove, arrow, clsBadge, hexA } from './board-ui.js';
 import { openPractice, playOverText } from './practice.js';
@@ -50,7 +51,7 @@ function renderSetup(root, rating, openings) {
     <div class="card co-setup">
       <div><div class="section-title">Jouw kleur</div><div class="co-colors">
         ${[['w', 'Wit'], ['b', 'Zwart'], ['', 'Verrassing']].map(([v, t], i) => `<label><input type="radio" name="co-color" value="${v}" ${i ? '' : 'checked'}><span>${v ? `<i class="colordot ${v}"></i>` : ''}${t}</span></label>`).join('')}</div></div>
-      <label class="co-level"><span class="section-title">Niveau van de computer</span><select id="co-level">${BOT_LEVELS.map(l => `<option value="${l.id}" ${l.id === near.id ? 'selected' : ''}>${l.label}${l.id === near.id && rating ? ' (jouw niveau)' : ''}</option>`).join('')}</select></label>
+      <label class="co-level"><span class="section-title">Niveau van de computer</span><select id="co-level">${levelOptions(near.id, { [rating ? near.id : '']: ' (jouw niveau)' })}</select><small class="muted">Tot en met ~1500 maakt hij de zetten en de fouten die mensen op dat niveau ook echt maken.</small></label>
       <label class="check"><input type="checkbox" id="co-warn" ${store.setting('coachWarn') ? 'checked' : ''}> Waarschuw me als er iets misgaat of een stuk in gevaar is</label>
       <button class="btn btn-green big-next" id="co-start">Start partij</button>
     </div></div>`;
@@ -68,6 +69,7 @@ class CoachGame extends BoardSession {
     this.openings = openings;
     this.color = color;
     this.level = levelById(level);
+    warmOpponent(this.level);
     this.positions = positions; // per stelling de beste zetten volgens de engine
     this.chess = new Chess();
     for (const u of ucis) this.chess.move(uciMove(u));
@@ -164,7 +166,7 @@ class CoachGame extends BoardSession {
     const t0 = performance.now();
     const fen = this.chess.fen();
     let uci = null;
-    try { uci = (await pickBotMove(await this.def(), fen, this.level))?.uci; } catch (e) { console.warn('Computerzet mislukt', e); }
+    try { uci = (await opponentMove(() => this.def(), fensOf(this.chess), this.level))?.uci; } catch (e) { console.warn('Computerzet mislukt', e); }
     await this.look(fen).catch(() => {}); // meestal al bekend
     await sleep(Math.max(0, 700 - (performance.now() - t0)));
     if (my !== this.token) return;

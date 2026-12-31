@@ -15,7 +15,7 @@ Analyse van je **afgelopen** chess.com-partijen, zoals Game Review, maar gratis 
 - **Live bord:** kijk je mee bij twee anderen aan een echt bord? Speel hun zetten na en zie per zet de beoordeling. Je kunt het bord draaien, de beste volgende zet aan- of uitzetten, en halverwege instappen: zet de stelling goed, dan telt alleen wat daarna komt.
 - **Partijen aan het bord bewaren:** vul de namen in en je vindt elke live partij later terug om verder te gaan of te analyseren. In de spelermodus kan er een schaakklok mee, die vanzelf wisselt na een zet.
 - **Camera leest mee (proef):** richt je telefoon schuin van boven op een echt bord en de app zoekt het bord en leest de zetten zelf af. Uit de hand mag: de overlay beweegt met het bord mee, zodat je ziet of alles goed gevolgd wordt. Velden waar iets anders staat dan in de app worden rood. In de *spelermodus* blijft de analyse verborgen tot na de partij. Stap je halverwege in, dan leest *Lees de stelling met de camera* (bij *Stukken goed zetten*) waar de stukken staan; jij verbetert de fouten.
-- **Probeer opnieuw / speel vanaf hier** tegen de computer op het niveau van je tegenstander.
+- **Probeer opnieuw / speel vanaf hier** tegen de computer op het niveau van je tegenstander. Tot en met ~1500 speelt hij als een mens: hij kiest de zetten, en maakt de fouten, die mensen op dat niveau ook echt maken ([Maia](https://github.com/CSSLab/maia-chess)). Daarboven speelt Stockfish.
 - **Automatisch analyseren:** staat de app open, dan worden nieuwe afgelopen partijen vanzelf geanalyseerd. Met **Alle X analyseren** werk je je recente partijen in één keer bij. Per partij: **Opnieuw analyseren** of je kant wijzigen.
 - **Deel een moment:** de app zoekt je mooiste momenten uit een partij en maakt er een bewegend plaatje (GIF) van, met jouw stukken en bordkleur. De hele partij kan ook. Het plaatje wordt op je eigen apparaat gemaakt.
 - **Tijd per zet:** naast de klok zie je hoe lang een zet duurde, en in het overzicht hoe lang je meestal denkt. Ging een fout er in een paar seconden uit terwijl je tijd genoeg had, dan staat dat bij de uitleg.
@@ -79,9 +79,9 @@ Zips lokaal maken: `powershell -File scripts/pack.ps1` → `dist/`.
 | `ext/` | Achtergrondscript van de volledige extensie |
 | `vendor/` | Stockfish 19 lite, chess.js, chessground (zie `vendor/LICENTIES.md`) |
 | `scripts/stukken.mjs` | Tekent de eigen stukkenset en de stukicoontjes voor in de tekst |
-| `data/` | Openingsnamen (lichess, CC0), puzzels en geluiden (zie `data/sounds/LICENTIES.md`) |
+| `data/` | Openingsnamen (lichess, CC0), puzzels, geluiden (zie `data/sounds/LICENTIES.md`) en de Maia-netwerken voor de menselijke tegenstander (gemaakt met `scripts/maia.py`) |
 
 ## Licentie
 
-GPL-3.0 (Stockfish en chessground zijn GPL-3.0). Zie [LICENSE](LICENSE) en `vendor/LICENTIES.md`. Privacy: zie [PRIVACY.md](PRIVACY.md).
+GPL-3.0 (Stockfish, chessground en Maia zijn GPL-3.0). Zie [LICENSE](LICENSE) en `vendor/LICENTIES.md`. Privacy: zie [PRIVACY.md](PRIVACY.md).
 Niet verbonden aan chess.com.
