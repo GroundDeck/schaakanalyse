@@ -124,6 +124,10 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
   background: var(--panel); color: var(--text-3); padding: 4px 12px; border-radius: 8px; text-align: right;
 }
 .player-bar .clock.active { background: var(--text); color: var(--bg); }
+.player-bar .spent { margin-left: auto; color: var(--text-3); font-size: 13.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.player-bar .spent + .clock { margin-left: 0; }
+.bubble .head .spent { display: none; flex: none; font-size: 13px; font-weight: 500; opacity: .62; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rush { opacity: .82; }
 
 .board-wrap { display: flex; gap: var(--eval-gap); }
 .evalbar {
@@ -159,12 +163,12 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .move-tag.left { animation-name: move-tag-left; }
 .move-tag b { color: #fff; font-weight: 700; }
 /* goud: jouw speciale zet. Alleen de rand van het teken en het labeltje, de kleur van de soort zet blijft staan */
-:root { --gold: linear-gradient(115deg, #b97f1f, #ffe08a 28%, #fff6d2 42%, #eab63e 60%, #a86f16 82%, #f6d06a); }
+:root { --gold-rim: linear-gradient(115deg, #b97f1f, #ffe08a 28%, #fff6d2 42%, #eab63e 60%, #a86f16 82%, #f6d06a); }
 .cls-icon.gold { border-radius: 50%; background: conic-gradient(from 215deg, #fff3c4, #e2a932, #99671a, #f3cf6b, #fff8dc, #cf9526, #a2701b, #f7d97f, #fff3c4); }
 .gold-text { background: linear-gradient(180deg, #ffeeb5, #eab841); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .board-holder .overlay .badge.gold { width: 6.3%; height: 6.3%; }
 .board-holder .overlay .badge.gold::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: linear-gradient(115deg, transparent 38%, rgba(255, 255, 255, .85) 50%, transparent 62%) no-repeat 160% 0 / 260% 100%; animation: gold-shine .9s ease-out .25s both; }
-.move-tag.gold { box-shadow: 0 3px 14px rgba(0, 0, 0, .45); border: 2px solid transparent; background: linear-gradient(100deg, transparent 40%, rgba(255, 236, 170, .38) 50%, transparent 60%) no-repeat 170% 0 / 300% 100% padding-box, linear-gradient(#1f1a10, #1f1a10) padding-box, var(--gold) border-box; }
+.move-tag.gold { box-shadow: 0 3px 14px rgba(0, 0, 0, .45); border: 2px solid transparent; background: linear-gradient(100deg, transparent 40%, rgba(255, 236, 170, .38) 50%, transparent 60%) no-repeat 170% 0 / 300% 100% padding-box, linear-gradient(#1f1a10, #1f1a10) padding-box, var(--gold-rim) border-box; }
 .move-tag.gold b { background: linear-gradient(180deg, #fff0bd, #f0bf4c); -webkit-background-clip: text; background-clip: text; color: transparent; }
 @keyframes gold-shine { to { background-position: -60% 0; } }
 .move-tag span { animation: move-tag-text 2.7s ease-out both; }
@@ -1007,6 +1011,7 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
 @media (max-width: 600px) and (max-device-height: 880px) {
   .analysis { --bars-h: 0px; }
   .analysis .player-bar { display: none; }
+  .bubble .head .spent { display: block; } /* anders staat de tijd naast de klok */
   .analysis .strip { grid-row: 3; }
   .analysis .verdict { min-height: 110px; }
 }
