@@ -12,6 +12,7 @@ import { fenKey } from '../lib/game.js';
 import { buildOpeningStats, score, topCls } from '../lib/opening-stats.js';
 import { LiveAnalyser } from './engine-web.js';
 import { playMove } from './sound.js';
+import { renderTrainer, cleanupTrainer } from './opening-trainer.js';
 
 const COLOR_NL = { w: 'wit', b: 'zwart' };
 const WAS = { inaccuracy: 'onnauwkeurig', mistake: 'een fout', miss: 'een gemiste kans', blunder: 'een blunder' };
@@ -19,6 +20,7 @@ let active = null;
 let extraGames = null; // recente, niet-geanalyseerde partijen van chess.com (één keer per sessie opgehaald)
 
 export function cleanupOpenings() {
+  cleanupTrainer();
   active?.destroy();
   active = null;
 }
@@ -29,8 +31,9 @@ function buildData(analyses, openings, extra = []) {
   return { stats: buildOpeningStats(games, openings), openings, analysed: analyses.length, total: games.length, extraLoaded: extraGames !== null };
 }
 
-export async function renderOpenings(root, params) {
+export async function renderOpenings(root, params, parts = []) {
   cleanupOpenings();
+  if (parts[1] === 'trainer') return renderTrainer(root, parts[2]);
   const current = waitPage(root, `<div class="home"><h1>Openingen</h1><div class="muted">Je partijen laden…</div>${skeleton(4)}</div>`);
   const user = store.setting('user');
   let analyses;
@@ -108,6 +111,7 @@ class OpeningsView {
             <button class="btn btn-small" data-c="w"><span class="colordot w"></span>Met wit (${this.data.stats.w.games})</button>
             <button class="btn btn-small" data-c="b"><span class="colordot b"></span>Met zwart (${this.data.stats.b.games})</button>
           </div>
+          <a class="go-row" href="#/openingen/trainer">${ICON.target}<span><b>Openingstrainer</b><small>Oefen je opening uit je hoofd, met valletjes en plannen</small></span>${ICON.next}</a>
           <div class="panel-body" id="pbody"></div>
         </aside>
       </div>`;

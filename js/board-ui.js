@@ -11,6 +11,7 @@ export const BRUSHES = {
   alt: { key: 'alt', color: PREVIEW_BLUE, opacity: 0.9, lineWidth: 12 },
   bad: { key: 'bad', color: '#fa412d', opacity: 0.7, lineWidth: 10 },
   tactic: { key: 'tac', color: '#ffaa00', opacity: 0.8, lineWidth: 12 },
+  plan: { key: 'pln', color: '#1277ee', opacity: 0.85, lineWidth: 11 },
   // zelf tekenen met de rechtermuisknop (met Shift, Alt of allebei een andere kleur): helder genoeg voor een bruin bord
   green: { key: 'g', color: '#14a03a', opacity: 1, lineWidth: 11 },
   red: { key: 'r', color: '#e3241c', opacity: 1, lineWidth: 11 },

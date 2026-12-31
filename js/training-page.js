@@ -7,7 +7,9 @@ import { MODULES, moduleById, buildPuzzlesAsync, recommend, gameMoments } from '
 import { Session, progress } from './training-session.js';
 import * as aa from './auto-analyse.js';
 import { renderPuzzles, cleanupPuzzles } from './puzzle-page.js';
-import { Daily, GameSet, dailyCard, practised } from './mix.js';
+import { Daily, WarmUp, GameSet, dailyCard, practised } from './mix.js';
+import { openingProgress } from './opening-session.js';
+import { allCourses, isLearned } from '../lib/opening-trainer.js';
 import { renderCoach, cleanupCoach } from './coach-page.js';
 
 let active = null;
@@ -32,7 +34,8 @@ export async function renderTraining(root, parts) {
   cleanupTraining();
   if (parts[1] === 'puzzels') return renderPuzzles(root, parts[2]);
   if (parts[1] === 'coach') return renderCoach(root);
-  if (parts[1] === 'vandaag') return renderDaily(root);
+  if (parts[1] === 'vandaag') return renderDaily(root, Daily);
+  if (parts[1] === 'opwarmen') return renderDaily(root, WarmUp);
   if (parts[1] === 'potje') return renderGameSet(root, parts[2], parts[3] === 'partij');
   if (parts[1]) return renderSession(root, parts[1]);
   return renderOverview(root);
@@ -100,10 +103,14 @@ async function renderOverview(root) {
     <div class="muted">Basisoefeningen en oefeningen uit je eigen partijen. De app kiest wat je het meest helpt, op basis van ${games === 1 ? 'je laatste partij' : games ? `je laatste ${games} partijen` : 'je partijen'}.</div>
     <div id="tr-new"></div>
     ${dailyCard(top)}
+    <a class="go-row" href="#/training/opwarmen">${ICON.flame}<span><b>Opwarmen voor je potje</b><small>Drie minuten: een paar makkelijke puzzels en je opening</small></span>${ICON.next}</a>
     <div class="mod-grid two">
       <a class="mod-card" href="#/training/puzzels"><div class="mod-top"><div class="mod-icon">${pieceIcons('♞')}</div><div><div class="mod-title">Puzzels</div><div class="mod-sub">Op jouw niveau, per thema of op tijd</div></div></div>
         <div class="mod-desc">Duizenden puzzels uit echte partijen: vorken, penningen, mat en meer. Ze groeien mee met wat je kunt.</div>
         <div class="mod-stat">${store.setting('puzzles')?.n ? `Puzzelrating ${store.setting('puzzles').rating} · ${store.setting('puzzles').n} gedaan` : 'Nog niet geoefend'}</div></a>
+      <a class="mod-card" href="#/openingen/trainer"><div class="mod-top"><div class="mod-icon">${pieceIcons('♝')}</div><div><div class="mod-title">Openingstrainer</div><div class="mod-sub">Je opening met wit en met zwart</div></div></div>
+        <div class="mod-desc">Leer je opening uit je hoofd, met bij elke zet waarom. Ook: wat is daarna je plan, en bekende valletjes.</div>
+        <div class="mod-stat">${openingStat()}</div></a>
       <a class="mod-card" href="#/training/coach"><div class="mod-top"><div class="mod-icon">${ICON.coach}</div><div><div class="mod-title">Speel met de coach</div><div class="mod-sub">Een hele partij met uitleg bij elke zet</div></div></div>
         <div class="mod-desc">Speel tegen de computer op jouw niveau. De coach zegt wat je zet doet, waarschuwt als iets misgaat en laat je de zet terugnemen.</div>
         <div class="mod-stat">${store.setting('coachGame') ? 'Je hebt nog een partij openstaan' : 'Nieuwe partij'}</div></a>
@@ -159,6 +166,12 @@ async function checkNewGames(root, data, recent) {
   });
 }
 
+function openingStat() {
+  const lines = allCourses().flatMap(c => c.lines);
+  const n = lines.filter(l => isLearned(openingProgress(), l.id)).length;
+  return Object.keys(openingProgress()).length ? `${n} van ${lines.length} lijnen geleerd` : 'Nog niet geoefend';
+}
+
 // Je laatste geanalyseerde potje waar iets te oefenen valt
 function lastGameCard(analyses) {
   const recent = analyses.filter(a => a.playerColor && a.source !== 'live').sort((a, b) => (b.endTime || 0) - (a.endTime || 0)).slice(0, 5);
@@ -183,11 +196,11 @@ async function renderGameSet(root, id, fromGame) {
   if (n) active = new GameSet(root, a, fromGame);
   else root.innerHTML = `<div class="home"><h1>Oefen je potje</h1><div class="card">${a ? 'In dit potje ging niets mis waar je op kunt oefenen. Knap!' : 'Dit potje is nog niet geanalyseerd.'} <a href="#/training">Naar de training</a></div></div>`;
 }
-async function renderDaily(root) {
+async function renderDaily(root, Kind) {
   const current = waitPage(root, WAIT);
   // eigen partijen niet te laden? Dan alleen de basisoefeningen en puzzels
   const data = await loadData(t => { const s = $('#tr-status', root); if (s) s.textContent = t; }).catch(() => ({ analyses: [], puzzles: {} }));
-  if (current()) active = new Daily(root, data, recommend(data.analyses, progress().modules || {}).recs);
+  if (current()) active = new Kind(root, data, recommend(data.analyses, progress().modules || {}).recs);
 }
 
 async function renderSession(root, id) {
