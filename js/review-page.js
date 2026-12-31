@@ -26,6 +26,7 @@ import { favorites, toggleFavorite, starButton, setStar } from './favorites.js';
 import { gameOfReview } from './live-store.js';
 import { createEngine, borrowEngines, returnEngines, poolSize, LiveAnalyser } from './engine-web.js';
 import { playSound, playMove, soundEnabled } from './sound.js';
+import { offLine } from './opening-trainer.js';
 import { PRACTICE_EVENT, openPractice, playOverText } from './practice.js';
 import { PREVIEW_BLUE, BRUSHES, markSquares, EVALBAR_HTML, uciMove, arrow, squarePos, clsBadge, paintEvalBar, gameOverText, hexA, graphSvg, fitCloud } from './board-ui.js';
 
@@ -1086,6 +1087,8 @@ class ReviewView {
       this.toggleClass(table, cls);
     }
     if (r.opening) body.append(h(`<div class="muted">Opening: <b style="color:var(--text)">${esc(r.opening.name)}</b> (${esc(r.opening.eco)})</div>`));
+    const off = offLine(this.a);
+    if (off) body.append(h(`<a class="off-line" href="#/openingen/trainer/${off.line}">Zet ${Math.ceil(off.ply / 2)}: jij speelde <b>${esc(off.san)}</b>, in de trainer is het <b>${esc(off.want)}</b>. <span>Oefen dit</span></a>`));
     // belangrijke momenten
     const pc = this.a.playerColor;
     const key = r.moves.filter(m => (!pc || m.color === pc) && ['blunder', 'mistake', 'miss', ...SPECIAL].includes(m.cls));

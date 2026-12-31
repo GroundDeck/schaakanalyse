@@ -57,7 +57,7 @@ async function route() {
   cleanupReview();
   if (parts[0] === 'training') { cleanupOpenings(); return renderTraining(app, parts); }
   cleanupTraining();
-  if (parts[0] === 'openingen') return renderOpenings(app, params);
+  if (parts[0] === 'openingen') return renderOpenings(app, params, parts);
   cleanupOpenings();
   if (parts[0] === 'live') return renderLive(app, params);
   if (parts[0] === 'inzichten') return renderInsights();

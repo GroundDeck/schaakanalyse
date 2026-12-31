@@ -1,5 +1,5 @@
-// Oefeningen door elkaar: de training van vandaag (Daily) en een vaste reeks, zoals de momenten uit één partij (GameSet).
-// Wat er komt kiest pickNext(), oefenen doen Session (basis en eigen partijen) en PuzzleSession. Mix wisselt ertussen,
+// Oefeningen door elkaar: de training van vandaag (Daily), opwarmen voor je potje (WarmUp) en de momenten uit één partij (GameSet).
+// Wat er komt kiest pickNext(), oefenen doen Session (basis en eigen partijen), PuzzleSession en OpeningSession. Mix wisselt ertussen,
 // houdt bij wat goed ging en tekent de teller in de tekstwolk.
 import * as store from './store.js';
 import { $, h, esc, pieceIcons } from './util.js';
@@ -8,8 +8,10 @@ import { moduleById, gameMoments } from '../lib/training.js';
 import { GOAL, today, addDone, streak, week, nextExercise } from '../lib/daily.js';
 import { Session } from './training-session.js';
 import { PuzzleSession, puzzleData } from './puzzle-page.js';
+import { OpeningSession, openingProgress } from './opening-session.js';
+import { allCourses, countReplies, pickLine } from '../lib/opening-trainer.js';
 
-const titleOf = id => (id === 'puzzels' ? 'Puzzels' : moduleById(id).title);
+const titleOf = id => ({ puzzels: 'Puzzels', opening: 'Je opening' })[id] || moduleById(id).title;
 
 class Mix {
   constructor(root) {
@@ -34,16 +36,18 @@ class Mix {
     const t = this.pickNext(c && !c.counted ? c.id : null);
     if (t) this.play(t); else this.finish();
   }
-  // task: { id: onderdeel, list: de oefeningen daarvan }
-  play({ id, list = [], easy = 0 }) {
+  // task: { id: onderdeel, list: de oefeningen daarvan } of { id: 'opening', line, brief }
+  play({ id, list = [], easy = 0, line = null, brief = false }) {
     this.cur = { id, tried: false, counted: false };
-    const kind = id === 'puzzels' ? 'puzzle' : 'own';
+    const kind = { puzzels: 'puzzle', opening: 'opening' }[id] || 'own';
     const s = this.sessions[kind];
     const host = s?.root || h('<div class="mix-host"></div>');
     this.root.replaceChildren(host);
     if (s) s.cg.redrawAll(); // het bord was even weg: maten opnieuw bepalen
     if (kind === 'own') {
       if (s) s.use(moduleById(id), list); else this.sessions.own = new Session(host, moduleById(id), list, this);
+    } else if (kind === 'opening') {
+      if (s) s.use(line, { brief }); else this.sessions.opening = new OpeningSession(host, line, { mix: this, brief });
     } else if (s) { s.easy = easy; s.next(); } else this.sessions.puzzle = new PuzzleSession(host, this.puzzles.list, this.puzzles.prog, { mix: this, easy });
   }
 
@@ -87,6 +91,14 @@ class Mix {
   }
 }
 
+// Welke openingslijn? color = met wit of met zwart, known = alleen lijnen die je al eens oefende (als die er zijn)
+function pickOpening(analyses, { color = null, known = false } = {}) {
+  const prog = openingProgress();
+  const lines = allCourses().filter(c => !color || c.color === color).flatMap(c => c.lines);
+  const seen = known ? lines.filter(l => prog[l.id]) : [];
+  return pickLine(seen.length ? seen : lines, prog, { counts: countReplies(analyses) });
+}
+
 // ---------- training van vandaag ----------
 export const dailyState = () => today(store.setting('daily'));
 
@@ -102,13 +114,14 @@ export class Daily extends Mix {
   // Hoeveel zijn er nog? De basisoefeningen raken nooit op.
   left(id) {
     if (id === 'puzzels') return this.puzzles ? Infinity : 0;
+    if (id === 'opening') return 1;
     return ['endgame', 'drill'].includes(moduleById(id).kind) ? Infinity : this.data.puzzles[id]?.length || 0;
   }
   pickNext(avoid) {
     const { ids } = this.state;
     if (ids.length && ids.length % GOAL === 0 && this.cur?.counted) return null;
     const id = nextExercise({ recs: this.recs, left: x => this.left(x), ids, avoid });
-    return { id, list: this.data.puzzles[id] };
+    return id === 'opening' ? { id, line: pickOpening(this.data.analyses) } : { id, list: this.data.puzzles[id] };
   }
   count(id, ok) {
     this.state = addDone(dailyState(), id, ok);
@@ -128,6 +141,43 @@ export class Daily extends Mix {
       head: this.state.ids.length === GOAL ? 'Klaar voor vandaag!' : 'Weer tien gedaan!',
       html: `<b>${oks.reduce((a, b) => a + b, 0)} van de ${GOAL}</b> in één keer goed.${hard ? ` Het lastigst was <b>${esc(hard[0])}</b>.` : ''}${row > 1 ? ` Je traint nu <b>${row} dagen op rij</b>.` : ''} Morgen staan er weer tien nieuwe klaar.`,
       rows, main: [`Nog ${GOAL}`, () => { this.cur = null; this.next(); }, { green: true }],
+    });
+  }
+}
+
+// ---------- opwarmen voor je gaat spelen: een minuut of drie ----------
+const WARM = ['puzzels', 'puzzels', 'puzzels', 'w', 'puzzels', 'puzzels', 'b'];
+const WARM_EASY = [350, 300, 250, 0, 200, 150]; // zoveel makkelijker dan je puzzelrating: succes telt nu meer dan leren
+// Eén ding om dit potje op te letten, uit wat er bij jou het vaakst misgaat
+const WATCH = {
+  safe: 'Kijk voor elke zet of een stuk van je ongedekt staat.', free: 'Kijk na elke zet van de ander of er iets gratis te pakken is.',
+  mate: 'Kijk bij elk schaak of het mat kan zijn.', kq: 'Sta je gewonnen? Kijk dan voor elke zet of de koning nog weg kan, anders is het pat.',
+};
+
+export class WarmUp extends Mix {
+  constructor(root, data, recs) {
+    super(root);
+    this.data = data;
+    this.watch = recs.map(r => WATCH[r.id]).find(Boolean) || WATCH.safe;
+    this.at = 0;
+    this.ids = [];
+    this.oks = [];
+    this.loadPuzzles().then(() => {
+      this.tasks = WARM.map((t, i) => (t === 'puzzels' ? { id: t, easy: WARM_EASY[i] } : { id: 'opening', line: pickOpening(data.analyses, { color: t, known: true }), brief: true }))
+        .filter(t => t.id !== 'puzzels' || this.puzzles);
+      if (!this.dead) this.next();
+    });
+  }
+  pickNext() {
+    if (this.cur) this.at++;
+    return this.tasks[this.at];
+  }
+  count(id, ok) { this.ids.push(id); this.oks.push(ok ? 1 : 0); }
+  round() { return { at: this.at, size: this.tasks.length, ok: this.oks }; }
+  finish() {
+    this.rest({
+      head: 'Je bent warm!', html: `Let in dit potje op één ding. <b>${this.watch}</b> Veel plezier!`,
+      rows: this.tally(this.ids, this.oks), main: ['Klaar', () => { location.hash = '#/'; }, { green: true }],
     });
   }
 }
