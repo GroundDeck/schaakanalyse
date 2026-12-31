@@ -16,7 +16,7 @@ import { gameRating, skillGrades, baseline, SKILLS, SKILL_NL } from '../lib/skil
 import { info } from './glossary.js';
 import { BOT_LEVELS, levelById, levelForRating, pickBotMove } from '../lib/bot.js';
 import { clsIcon, CLS_HELP, ICON, resultIcon } from './icons.js';
-import { $, $$, h, esc as escRaw, fmtClock, evalWords, evClass, figHtml as esc, sanWords, matDiff, rateDiff } from './util.js';
+import { $, $$, h, esc as escRaw, nl, fmtClock, evalWords, evClass, figHtml as esc, sanWords, matDiff, rateDiff } from './util.js';
 import * as store from './store.js';
 import { favorites, toggleFavorite, starButton, setStar } from './favorites.js';
 import { gameOfReview } from './live-store.js';
@@ -291,7 +291,7 @@ class ReviewView {
 
   makeBoard() {
     this.cg = Chessground($('#board', this.root), {
-      addDimensionsCssVarsTo: $('#bholder', this.root), // zodat .overlay precies even groot is als het bord (css/app.css)
+      addDimensionsCssVarsTo: $('.board-wrap', this.root), // zodat .overlay en de balk precies even groot zijn als het bord (css/app.css)
       orientation: this.orientation,
       coordinates: true,
       ranksPosition: 'left',
@@ -963,7 +963,7 @@ class ReviewView {
     if (this.a.outcome === 'win') parts.push('Gewonnen, goed gedaan!');
     else if (this.a.outcome === 'loss') parts.push('Verloren, maar hier kun je veel van leren.');
     else if (this.a.outcome === 'draw') parts.push('Remise.');
-    if (s.accuracy !== null) parts.push(`Je nauwkeurigheid was <b>${s.accuracy}%</b> ${info('accuracy')}.`);
+    if (s.accuracy !== null) parts.push(`Je nauwkeurigheid was <b>${nl(s.accuracy)}%</b> ${info('accuracy')}.`);
     const great = (s.counts.brilliant || 0) + (s.counts.great || 0);
     if (great) parts.push(`Je speelde ${great} geweldige zet${great > 1 ? 'ten' : ''}!`);
     if (s.counts.tricky) parts.push(`${s.counts.tricky === 1 ? 'Eén zet was' : `${s.counts.tricky} zetten waren`} lastig voor je tegenstander.`);
@@ -996,7 +996,7 @@ class ReviewView {
     }).join('');
     const table = h(`<table class="acc-table">
       <tr><td class="label">Spelers</td>${['w', 'b'].map(c => `<td class="pname">${c === this.a.playerColor ? '<span class="you-tag">jij</span>' : this.playerName(c)}<small>${c === 'w' ? 'wit' : 'zwart'}</small></td>`).join('<td></td>')}</tr>
-      <tr><td class="label">Nauwkeurigheid ${info('accuracy')}</td><td><span class="acc-box w">${sw.accuracy ?? '–'}</span></td><td></td><td><span class="acc-box b">${sb.accuracy ?? '–'}</span></td></tr>
+      <tr><td class="label">Nauwkeurigheid ${info('accuracy')}</td><td><span class="acc-box w">${nl(sw.accuracy ?? '–')}</span></td><td></td><td><span class="acc-box b">${nl(sb.accuracy ?? '–')}</span></td></tr>
       <tr><td colspan="4"><div class="sep"></div></td></tr>
       ${rows}
       <tr><td colspan="4"><div class="sep"></div></td></tr>

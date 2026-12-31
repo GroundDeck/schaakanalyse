@@ -60,14 +60,14 @@ function ratingLine({ ratings }) {
   const hi = Math.ceil(Math.max(...all) / 100) * 100;
   const W = 900;
   const H = 150;
-  const x = i => 8 + (i / Math.max(1, xs.length - 1)) * (W - 16);
-  const y = v => H - 6 - ((v - lo) / Math.max(1, hi - lo)) * (H - 12);
+  const x = i => 14 + (i / Math.max(1, xs.length - 1)) * (W - 28); // marge = straal van een stip plus wat lucht
+  const y = v => H - 14 - ((v - lo) / Math.max(1, hi - lo)) * (H - 28);
   const mean = Math.round(xs.slice(-10).reduce((a, r) => a + r.game, 0) / Math.min(10, xs.length) / 10) * 10;
   return `<div class="gr-line"><div class="gr-text"><b>${mean}</b><span class="muted small">gemiddelde partijrating, laatste ${Math.min(10, xs.length)} partijen ${info('gamerating')}</span></div>
     <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Partijrating per partij">
       <polyline points="${xs.map((r, i) => (r.rating ? `${x(i).toFixed(1)},${y(r.rating).toFixed(1)}` : '')).filter(Boolean).join(' ')}" fill="none" stroke="#c9c7c3" stroke-width="2.5"/>
       ${xs.map((r, i) => `<a href="#/game/${encodeURIComponent(r.id)}"><circle cx="${x(i).toFixed(1)}" cy="${y(r.game).toFixed(1)}" r="9" fill="#81b64c"><title>${r.game} (${fmtDate(r.date)})</title></circle></a>`).join('')}
-    </svg><div class="muted small">Groene stip = partijrating, lijn = je echte rating (${lo} tot ${hi}). Klik op een stip voor de partij.</div></div>`;
+    </svg><div class="muted small">Groene stip = partijrating, lijn = je echte rating (${lo} tot ${hi}). Tik op een stip voor de partij.</div></div>`;
 }
 
 // ---------- briljante zetten ----------
@@ -87,7 +87,7 @@ export async function renderBrilliant(root) {
     boards.forEach(b => b.destroy());
     boards = [];
     const list = sets[cls];
-    home.innerHTML = `<h1>Briljante zetten</h1><div class="muted">Je mooiste zetten uit ${all.length} geanalyseerde partijen. Klik op een bord om de zet terug te kijken met uitleg.</div>
+    home.innerHTML = `<h1>Briljante zetten</h1><div class="muted">Je mooiste zetten uit ${all.length} geanalyseerde partijen. Tik op een bord om de zet terug te kijken met uitleg.</div>
       <div class="adv-speeds" style="margin-top:12px">${['brilliant', 'great'].map(k => `<button type="button" class="btn btn-small ${k === cls ? 'btn-on' : ''}" data-k="${k}">${clsIcon(k, 18)} ${CLS[k].label} (${sets[k].length})</button>`).join('')}</div>
       ${list.length ? '<div class="gems"></div>' : `<div class="card">Nog geen ${cls === 'brilliant' ? 'briljante' : 'geweldige'} zetten gevonden. ${cls === 'brilliant' ? 'Een briljante zet is een goede zet waarbij je een stuk offert.' : 'Een geweldige zet is de enige goede zet in een stelling.'} Hoe meer partijen je analyseert, hoe meer kans.</div>`}`;
     $$('[data-k]', home).forEach(b => b.addEventListener('click', () => { cls = b.dataset.k; shown = 12; paint(); }));

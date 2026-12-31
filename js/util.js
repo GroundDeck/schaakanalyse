@@ -1,5 +1,7 @@
 import { fmtEval, winPct } from '../lib/review.js';
 
+// Getal in een Nederlandse zin: 1,5 in plaats van 1.5
+export const nl = v => String(v).replace('.', ',');
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 export function h(html) {
