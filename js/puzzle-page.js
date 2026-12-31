@@ -275,7 +275,7 @@ class PuzzleSession extends BoardSession {
     z.wrong = null;
     if (z.hint === 1) {
       const t = this.theme === 'mix' ? THEMES[mainTheme(z.p.themes)] : null;
-      z.msg = { ok: null, text: `Hint: de goede zet doe je met je ${PIECE_NAME[z.chess.get(want.slice(0, 2)).type]} op ${want.slice(0, 2)} (geel).${t ? ` ${t.tip}` : ''}` };
+      z.msg = { ok: null, text: `Hint: de goede zet doe je met je ${PIECE_NAME[z.chess.get(want.slice(0, 2)).type]} op ${want.slice(0, 2)} (blauw).${t ? ` ${t.tip}` : ''}` };
     } else z.msg = { ok: null, text: `Speel de zet van de groene pijl. ${walkSteps(z.chess.fen(), z.p.moves.slice(z.k), z.color)[0].text}` };
     this.update();
     this.showBoard();

@@ -85,7 +85,6 @@ export class BoardSession {
         brushes: {
           ...BRUSHES,
           warn: { key: 'wrn', color: '#fa412d', opacity: 0.85, lineWidth: 10 },
-          hint: { key: 'hnt', color: '#f7c045', opacity: 0.9, lineWidth: 10 },
         },
       },
     });
@@ -294,7 +293,7 @@ export class BoardSession {
         dests.get(mv.from).push(mv.to);
       }
     }
-    this.cg.set({ fen, turnColor: turn, lastMove, check: chess.inCheck() ? turn : false, movable: { color: movableColor, dests }, highlight: { custom: markSquares(squares) } });
+    this.cg.set({ fen, turnColor: turn, lastMove, check: chess.inCheck() ? turn : false, movable: { color: movableColor, dests }, highlight: { custom: markSquares([...squares, ...shapes.filter(s => s.brush === 'hint').map(s => [s.orig, 'hint'])]) } });
     this.cg.setAutoShapes(shapes);
   }
 

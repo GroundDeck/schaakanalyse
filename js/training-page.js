@@ -833,7 +833,7 @@ class Session extends BoardSession {
     const uci = this.isMate() ? z.p.solution[0] : z.p.lines[0].uci;
     const say = sq => {
       z.hintSq = sq;
-      z.msg = { ok: null, text: `Hint: de goede zet doe je met je ${PIECE_NAME[z.chess.get(sq)?.type] || 'stuk'} op ${sq} (geel).` };
+      z.msg = { ok: null, text: `Hint: de goede zet doe je met je ${PIECE_NAME[z.chess.get(sq)?.type] || 'stuk'} op ${sq} (blauw).` };
       z.wrong = null;
       this.updatePuzzle();
     };
