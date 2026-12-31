@@ -10,7 +10,7 @@ import { graphSvg } from './board-ui.js';
 import { miniBoardHtml, endPosition, lazyMiniBoards } from './mini-board.js';
 import { paintDashboard } from './dashboard.js';
 import * as aa from './auto-analyse.js';
-import { favorites, toggleFavorite, onFavorites, starButton, setStar } from './favorites.js';
+import { favorites, toggleFavorite, onFavorites, starButton, setStar, noteBox } from './favorites.js';
 
 const WIDE = matchMedia('(min-width: 901px)'); // gelijk aan .games-page in css/app.css: vanaf hier staat het voorbeeld ernaast
 const KEY_MOMENTS = ['blunder', 'mistake', 'miss', ...SPECIAL];
@@ -162,14 +162,16 @@ export async function renderHome(app) {
   // je nieuwe rating na deze partij, met het verschil
   const rateHtml = g => (g.rated && myRating(g) ? `Rating <b>${esc(myRating(g))}</b> ${rateDiff(deltaOf(g))}` : '');
   const youHad = c => (c ? `<span class="you-had ${c}" title="Jouw kleur">${c === 'w' ? 'wit' : 'zwart'}</span>` : '');
+  // je notitie bij een favoriet komt op de plek van de opening
+  const topLine = g => (favs.get(g.id)?.note ? `<span class="g-line g-note">${ICON.note}${esc(favs.get(g.id).note)}</span>`
+    : `<span class="g-line">${esc(openingOf(g, done.get(g.id)) || g.howNl)}</span>`);
   const cardHtml = (g, s) => {
     const opp = opponentOf(g);
-    const opening = openingOf(g, done.get(g.id));
     return `<div class="g-card${g.id === selected ? ' sel' : ''}" data-id="${g.id}">
       <div class="g-board"><div class="mini" data-mini="${g.id}"></div>${resultIcon(g.outcome)}</div>
       <div class="g-info">
         <a class="g-name" href="${urlOf(g)}"><small>tegen</small> ${esc(opp.name)}</a>
-        <span class="g-line">${opening ? esc(opening) : esc(g.howNl)}</span>
+        ${topLine(g)}
         <span class="g-line">${youHad(g.playerColor)}${dayOf(g.date)}</span>
         <span class="g-line g-rate">${rateHtml(g)}</span>
       </div>
@@ -218,8 +220,9 @@ export async function renderHome(app) {
           <div class="g-rate" id="s-rate">${rateHtml(g)}</div>
           ${a ? `<div class="s-acc"><div><b>${acc(pc)}</b><span>jij</span></div><div class="muted"><b>${acc(other)}</b><span>${esc(opponentOf(g).name)}</span></div></div>` : `<div class="muted small">Tegenstander: rating ${esc(opponentOf(g).rating ?? '?')}</div>`}
         </div></div>
-      <div id="s-more"></div>
+      <div id="s-note"></div><div id="s-more"></div>
       <a class="btn btn-green big" href="${urlOf(g)}">${a ? 'Start de analyse' : 'Analyseer deze partij'} ${ICON.next}</a>`;
+    $('#s-note', side).replaceWith(noteBox(g.id));
     if (!a?.positions || !a.review?.moves) return;
     const more = $('#s-more', side);
     try {
@@ -262,7 +265,7 @@ export async function renderHome(app) {
       if (!['noblunder', 'analysed'].includes(f.moves) && !c[f.moves === 'missed' ? 'miss' : f.moves]) return false;
     }
     if (f.q) {
-      const hay = `${opponentOf(g)?.name || ''} ${openingOf(g, done.get(g.id))} ${g.howNl || ''}`.toLowerCase();
+      const hay = `${opponentOf(g)?.name || ''} ${openingOf(g, done.get(g.id))} ${g.howNl || ''} ${favs.get(g.id)?.note || ''}`.toLowerCase();
       if (!f.q.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w))) return false;
     }
     return true;
@@ -272,7 +275,7 @@ export async function renderHome(app) {
   const paintFilters = () => {
     const opps = [...new Set(games.map(g => opponentOf(g)?.name).filter(Boolean))].sort((a, b) => a.localeCompare(b));
     filterBar.innerHTML = `<div class="filters">
-      <label class="f-search">${ICON.search}<input type="search" id="f-q" list="f-opps" placeholder="Zoek tegenstander of opening" aria-label="Zoek tegenstander of opening" value="${esc(filters.q)}" autocomplete="off" enterkeyhint="search"></label>
+      <label class="f-search">${ICON.search}<input type="search" id="f-q" list="f-opps" placeholder="Zoek tegenstander, opening of notitie" aria-label="Zoek tegenstander, opening of notitie" value="${esc(filters.q)}" autocomplete="off" enterkeyhint="search"></label>
       <datalist id="f-opps">${opps.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
       ${RESULTS.map(([v, t]) => `<button type="button" class="btn f-btn ${v}" data-r="${v}" aria-pressed="${filters.result === v}" aria-label="${t}" title="${t}">${resultMark(v)}</button>`).join('')}
       <button type="button" class="btn f-btn f-fav" id="f-fav" aria-pressed="${filters.fav}" aria-label="Alleen favorieten" title="Alleen favorieten">${ICON.fav}</button>
@@ -338,7 +341,10 @@ export async function renderHome(app) {
   // Favoriet aan of uit. Met het filter aan blijft een uitgezette partij nog even staan: zo is een misklik te herstellen.
   const toggleFav = g => toggleFavorite(g, deltaOf(g)).catch(err => console.warn('Favoriet bewaren', err));
   const paintStars = () => {
-    for (const card of $$('.g-card', box)) setStar($('[data-fav]', card), favs.has(card.dataset.id));
+    for (const card of $$('.g-card', box)) {
+      setStar($('[data-fav]', card), favs.has(card.dataset.id));
+      $('.g-line', card).replaceWith(h(topLine(byId(card.dataset.id))));
+    }
     const b = $('[data-fav]', side);
     if (b) setStar(b, favs.has(selected));
     if (filters.fav) paintInfo(pool().filter(matches).length);

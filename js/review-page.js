@@ -23,7 +23,7 @@ import { BOT_LEVELS, levelById, levelForRating, pickBotMove } from '../lib/bot.j
 import { clsIcon, goldIcon, CLS_HELP, ICON, resultIcon } from './icons.js';
 import { $, $$, h, esc as escRaw, nl, fmtClock, evalWords, evClass, figHtml as esc, sanWords, matDiff, rateDiff } from './util.js';
 import * as store from './store.js';
-import { favorites, toggleFavorite, starButton, setStar } from './favorites.js';
+import { favorites, toggleFavorite, starButton, setStar, noteBox } from './favorites.js';
 import { gameOfReview } from './live-store.js';
 import { createEngine, borrowEngines, returnEngines, poolSize, LiveAnalyser } from './engine-web.js';
 import { playSound, playMove, soundEnabled } from './sound.js';
@@ -1069,6 +1069,7 @@ class ReviewView {
     const sb = r.summary.b;
     if (this.notice) body.append(h(`<div class="notice">${this.notice}</div>`));
     this.say(body, this.coach(`${this.phone ? this.star() : `<div class="head">${this.a.outcome ? resultIcon(this.a.outcome) : ''}<span class="ttl">${this.summaryTitle()}</span>${this.star()}</div>`}<div>${this.summaryText()}</div>`));
+    if (!this.practice) body.append(noteBox(this.a.id));
     if (this.a.playerColor) body.append(this.takeaways());
     if (this.phone) body.append(this.graph(Math.max(90, Math.min(130, window.innerHeight * 0.11)), body.clientWidth - 28));
     const rows = CLS_ORDER.map(k => {
