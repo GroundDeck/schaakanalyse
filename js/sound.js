@@ -1,5 +1,5 @@
 // Schaakgeluiden: echte opnames van hout op hout (data/sounds/, zie LICENTIES.md daar), met een paar varianten per
-// soort zodat snel doorklikken niet eentonig klinkt. Bij promotie, mat en oefeningen komt er een zacht toontje bij.
+// soort zodat snel doorklikken niet eentonig klinkt. Bij mat, het einde en oefeningen komt er een zacht toontje bij.
 import * as store from './store.js';
 import { synthSound, TONES } from '../lib/sound-synth.js';
 
@@ -75,7 +75,9 @@ export function soundEnabled() { return store.setting('sound') !== false; }
 // Welke opnames horen erbij: [soort, na zoveel seconden, sterkte]
 const HITS = {
   move: [['move', 0, 1]], capture: [['capture', 0, 1]], check: [['check', 0, 1]],
-  castle: [['move', 0, 1], ['move', 0.13, 0.85]], promote: [['move', 0, 1]], mate: [['check', 0, 1]],
+  castle: [['move', 0, 1], ['move', 0.13, 0.85]],
+  promote: [['move', 0, 0.7], ['check', 0.17, 1]], // de pion schuift, en dan wordt de dame neergezet: geen melodietje, dat leek op winnen
+  mate: [['check', 0, 1]],
 };
 
 // kind: move | capture | castle | check | promote | mate | end | good | wrong
@@ -103,9 +105,9 @@ export async function demoSound() {
 // Welk geluid hoort bij een zet (SAN)?
 export function soundForSan(san = '') {
   if (san.includes('#')) return 'mate';
+  if (san.includes('=')) return 'promote';
   if (san.includes('+')) return 'check';
   if (san.startsWith('O-O')) return 'castle';
-  if (san.includes('=')) return 'promote';
   if (san.includes('x')) return 'capture';
   return 'move';
 }
