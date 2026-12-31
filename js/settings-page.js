@@ -76,7 +76,7 @@ export function renderSettings(app) {
 
 // Back-up maken / terugzetten (bijv. om naar een andere browser of computer te verhuizen)
 function backupBar() {
-  const bar = h(`<div><p class="muted">Je analyses en trainingsvoortgang staan alleen in deze browser. Met een back-up neem je ze mee naar een ander apparaat.</p>
+  const bar = h(`<div><p class="muted">Je analyses, favorieten en trainingsvoortgang staan alleen in deze browser. Met een back-up neem je ze mee naar een ander apparaat.</p>
     <div class="backup"><button class="btn" id="bk-export">Back-up maken</button>
     <label class="btn">Back-up terugzetten<input type="file" id="bk-import" accept=".json,application/json" hidden></label></div>
     <div id="bk-msg" class="muted small" role="status"></div></div>`);

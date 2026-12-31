@@ -762,7 +762,7 @@ class Session extends BoardSession {
   }
   leadTab(z) {
     const { lead } = z.p;
-    return lead?.ucis.length ? { label: 'Verloop', fen: lead.fen, ucis: lead.ucis, color: z.color, intro: 'Zo ontstond de stelling in de partij.', end: 'Hier begint de oefening.' } : null;
+    return lead?.ucis.length ? { label: 'Verloop', fen: lead.fen, ucis: lead.ucis, color: z.color, start: 0, intro: 'Zo ontstond de stelling in de partij.', end: 'Hier begint de oefening.' } : null;
   }
 
   puzzleSolved(z, own) {

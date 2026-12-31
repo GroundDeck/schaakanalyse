@@ -3,6 +3,7 @@
 Analyse van je **afgelopen** chess.com-partijen, zoals Game Review, maar gratis en met uitleg voor beginners in gewone taal (Nederlands).
 
 - **Je partijen als kaarten** met de eindstelling en de uitslag als icoon. Op een breed scherm zie je ernaast meteen het verloop en de belangrijke momenten; met de pijltjestoetsen (omhoog en omlaag) loop je er snel doorheen en met Enter open je een partij. Bij elke partij staan je nieuwe rating en hoeveel die omhoog of omlaag ging. Erboven zie je je potjes en ratingverschil van vandaag, deze week en deze maand, met een grafiekje.
+- **Favorieten:** tik op de ster bij een partij (of druk op S) en vind hem altijd terug met de sterknop naast het zoeken, ook als hij van maanden geleden is.
 - **Analyse per zet:** Stockfish 19 (lite, WASM) draait in je eigen browser. Elke zet krijgt een beoordeling (Briljant … Blunder) met uitleg, voor jou én voor je tegenstander.
 - **Uitleg die laat zien waarom:** per zet lees je wat de zet doet (penning, vork, centrum, dekken, dreiging …), waarom hij goed of slecht is en waarom een andere zet beter was. Pijlen en gekleurde velden wijzen het aan, en met **Laat zien** speelt het bord het vervolg af.
 - **Op je telefoon:** de uitspraak staat boven het bord, met de zetten als schuifstrook en grote knoppen voor terug en verder eronder, zodat alles tegelijk in beeld past.
@@ -16,7 +17,7 @@ Analyse van je **afgelopen** chess.com-partijen, zoals Game Review, maar gratis 
 - **Camera leest mee (proef):** richt je telefoon schuin van boven op een echt bord en de app zoekt het bord en leest de zetten zelf af. Uit de hand mag: de overlay beweegt met het bord mee, zodat je ziet of alles goed gevolgd wordt. Velden waar iets anders staat dan in de app worden rood. In de *spelermodus* blijft de analyse verborgen tot na de partij. Stap je halverwege in, dan leest *Lees de stelling met de camera* (bij *Stukken goed zetten*) waar de stukken staan; jij verbetert de fouten.
 - **Probeer opnieuw / speel vanaf hier** tegen de computer op het niveau van je tegenstander.
 - **Automatisch analyseren:** staat de app open, dan worden nieuwe afgelopen partijen vanzelf geanalyseerd. Met **Alle X analyseren** werk je je recente partijen in één keer bij. Per partij: **Opnieuw analyseren** of je kant wijzigen.
-- **Training:** basisoefeningen met zo min mogelijk stukken (mat in 1, trapjesmat, mat met dame/toren, pion naar de overkant, een stuk voor afmaken, remise houden, twee lopers, dame tegen pion en torenstellingen) en oefeningen uit je eigen partijen (mat zien, gratis stukken, blundercheck, gewonnen stelling afmaken). De app wijst aan wat je het meest helpt. Bij elke oefening kun je de oplossing, je eigen poging en het verloop zet voor zet naspelen, met uitleg per zet.
+- **Training:** basisoefeningen met zo min mogelijk stukken (mat in 1, trapjesmat, mat met dame/toren, pion naar de overkant, een stuk voor afmaken, remise houden, twee lopers, dame tegen pion en torenstellingen) en oefeningen uit je eigen partijen (mat zien, gratis stukken, blundercheck, gewonnen stelling afmaken). De app wijst aan wat je het meest helpt. Bij elke oefening kun je de oplossing, je eigen poging en het verloop zet voor zet naspelen, met uitleg per zet; de eerste zet komt meteen op het bord.
 - **Openingen** met je eigen resultaten: per zet je score, je openingen per familie en fouten die je vaker maakt.
 - **Voor beginners:** elke zet met een eigen icoontje van het stuk, ook pionzetten (of met letter, zie Instellingen), uitleg in gewone woorden als je over een zet beweegt, ⓘ-knopjes en een pagina **Uitleg** (wat betekent +1,5, wat is nauwkeurigheid …).
 - **Puzzels:** bijna 7000 puzzels uit de open database van Lichess, op jouw niveau, per thema (vork, penning, mat …) of als snelle ronde op tijd. Je puzzelrating groeit mee.
@@ -38,7 +39,7 @@ Analyse van je **afgelopen** chess.com-partijen, zoals Game Review, maar gratis 
    3. Klik **Uitgepakte extensie laden** en kies de uitgepakte map.
    4. Klaar. De hulpextensie opent alleen de online app, dus hij hoeft bijna nooit opnieuw. Komt er toch een nieuwe, dan staat dat bij de release.
 
-Je analyses en voortgang staan in je eigen browser. Ander apparaat of andere browser? Gebruik bij **Instellingen** de knop **Back-up maken** en daar **Back-up terugzetten**.
+Je analyses, favorieten en voortgang staan in je eigen browser. Ander apparaat of andere browser? Gebruik bij **Instellingen** de knop **Back-up maken** en daar **Back-up terugzetten**.
 
 ## Fair play
 

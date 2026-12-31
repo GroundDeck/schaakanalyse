@@ -165,11 +165,11 @@ export class BoardSession {
   }
 
   // ---------- naspelen ----------
-  // tabs: [{ label, fen, ucis, color, intro, end, box, load }]: intro = tekst bij de beginstelling, end = slotzin na de laatste zet,
-  //   load(tab) = haal de zetten pas op als je de tab opent (vult tab.ucis, mag meermaals this.walkGrow(tab) aanroepen).
-  // pos: waar je begint (standaard vooraan). note: { head, html, mood } = eerst deze uitleg, tot je gaat bladeren.
+  // tabs: [{ label, fen, ucis, color, intro, why, end, box, load }]: intro = tekst bij de beginstelling, why = extra uitleg bij de
+  //   eerste zet, end = slotzin na de laatste zet, start = waar de tab begint, load(tab) = haal de zetten pas op als je de tab opent (vult tab.ucis, mag meermaals this.walkGrow(tab) aanroepen).
+  // pos: waar je begint. Standaard staat de eerste zet er meteen: wie iets openklikt wil het bord zien veranderen. note: { head, html, mood } = eerst deze uitleg, tot je gaat bladeren.
   // small/main: de knoppen naast terug en verder; main groen als green, of vanzelf aan het eind van de reeks.
-  openWalk({ tabs, tab = 0, pos = 0, note = null, small = [], main }) {
+  openWalk({ tabs, tab = 0, pos = null, note = null, small = [], main }) {
     this.walk = { tabs: tabs.filter(t => t && (t.load || t.ucis?.length)), tab: 0, pos: 0, note, small, main };
     this.pickTab(Math.max(0, this.walk.tabs.indexOf(tabs[tab])), pos, note);
     this.showBoard();
@@ -180,25 +180,40 @@ export class BoardSession {
     this.render();
     this.showBoard();
   }
-  pickTab(i, pos = 0, note = null) {
+  pickTab(i, pos = null, note = null) {
     const w = this.walk;
     const t = w.tabs[i];
+    pos ??= t.start ?? null;
     w.tab = i;
     w.note = note;
     t.ucis ||= [];
     t.steps ||= walkSteps(t.fen, t.ucis, t.color, { box: t.box });
-    w.pos = Math.min(pos, t.steps.length);
+    w.pos = Math.min(pos ?? 0, t.steps.length);
+    w.auto = pos === null; // de eerste zet speelt vanzelf, zodra hij er is
     if (t.load && !t.loading) {
       t.loading = true;
       t.busy = true;
       t.load(t).catch(e => console.warn('Voorbeeld mislukt', e)).then(() => { t.busy = false; this.walkGrow(t); });
     }
-    this.renderWalk();
+    if (!this.walkFirst()) this.renderWalk();
+  }
+  // Net geopend: speel de eerste zet vanaf de beginstelling van de reeks
+  walkFirst() {
+    const w = this.walk;
+    const t = w.tabs[w.tab];
+    if (!w.auto || !t.steps.length) return false;
+    w.auto = false;
+    // eerst zonder animatie naar de beginstelling, zodat alleen de zet zelf beweegt
+    this.cg.set({ animation: { enabled: false } });
+    this.cg.set({ fen: t.fen });
+    this.cg.set({ animation: { enabled: true } });
+    this.walkTo(1);
+    return true;
   }
   // Er zijn zetten bijgekomen in een tab
   walkGrow(t) {
     t.steps = walkSteps(t.fen, t.ucis, t.color, { box: t.box });
-    if (this.walk?.tabs[this.walk.tab] === t) this.renderWalk();
+    if (this.walk?.tabs[this.walk.tab] === t && !this.walkFirst()) this.renderWalk();
   }
   walkTo(n) {
     const w = this.walk;
@@ -206,6 +221,7 @@ export class BoardSession {
     if (n < 0 || n > steps.length || n === w.pos) return;
     const fwd = n > w.pos;
     w.pos = n;
+    w.auto = false;
     w.note = null;
     this.renderWalk();
     if (fwd) playMove(steps[n - 1].san); else playSound('move');
@@ -226,7 +242,7 @@ export class BoardSession {
       tabs = h('<div class="line-tabs"></div>');
       w.tabs.forEach((x, i) => {
         const b = h(`<button type="button" aria-pressed="${i === w.tab}">${x.label}</button>`);
-        b.addEventListener('click', () => this.pickTab(i, x.start || 0));
+        b.addEventListener('click', () => this.pickTab(i));
         tabs.append(b);
       });
     }
@@ -236,7 +252,7 @@ export class BoardSession {
       this.cloud({ head: escRaw(t.label), html: `${t.intro ? `${t.intro} ` : ''}${wait}`, extra: tabs });
     } else {
       const extraText = [t.notes?.[w.pos - 1], atEnd ? t.end : ''].filter(Boolean).map(x => ` <b>${esc(x)}</b>`).join('');
-      this.cloud({ head: `${esc(s.san)} <small>${s.mine ? 'jij' : 'tegenstander'} · zet ${w.pos} van ${steps.length}${t.busy ? '…' : ''}</small>`, html: `${esc(s.text)}${extraText}`, extra: tabs });
+      this.cloud({ head: `${esc(s.san)} <small>${s.mine ? 'jij' : 'tegenstander'} · zet ${w.pos} van ${steps.length}${t.busy ? '…' : ''}</small>`, html: `${esc(s.text)}${w.pos === 1 && t.why ? ` ${esc(t.why)}` : ''}${extraText}`, extra: tabs });
     }
     this.strip(t.fen, steps.map(x => x.san), i => this.walkTo(i + 1), w.pos - 1);
     const [label, fn, { green = false } = {}] = w.main;

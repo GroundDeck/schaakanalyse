@@ -212,10 +212,10 @@ class CoachGame extends BoardSession {
   showWhy(mine) {
     const { before } = this.moves().at(-1);
     const best = this.positions[before]?.lines[0]?.pv || [];
-    const tab = (label, ucis, end, intro = '') => ({ label, fen: before, ucis, color: this.color, end, intro });
+    const tab = (label, ucis, end, why = '') => ({ label, fen: before, ucis, color: this.color, end, why });
     const bad = mine.show.line.length > 1 ? mine.show.line : [mine.uci];
     this.openWalk({
-      tabs: [tab('Jouw zet', bad, lineResult(before, bad, this.color, { engine: true }).text), tab('Beter was', quietLine(before, best), '', esc(`Beter was ${mine.bestSan}. ${mine.bestWhy || ''}`))],
+      tabs: [tab('Jouw zet', bad, lineResult(before, bad, this.color, { engine: true }).text), tab('Beter was', quietLine(before, best), '', mine.bestWhy || '')],
       pos: 1, small: [[ICON.next, 'Doorspelen', () => this.botMove()]],
       main: [`${ICON.prev} Zet terug`, () => this.undo(), { green: true }],
     });
