@@ -4,6 +4,7 @@ import { Chessground } from '../vendor/chessground.js';
 import { attachArrows } from './arrows.js';
 import { attachFx } from './board-fx.js';
 import { tacticArrows } from '../lib/tactics.js';
+import { moveTimes, timeText, timeSummary, rushed } from '../lib/clock.js';
 import { markSpecial, wonText, mateName } from '../lib/highlights.js';
 import { gameTakeaways } from '../lib/game-summary.js';
 import { Chess } from '../vendor/chess.js';
@@ -160,6 +161,7 @@ class ReviewView {
     this.review = reviewGame(this.game, analysis.positions, reviewOptions(analysis, this.game, { openings }));
     markSpecial(this.game, this.review, analysis.positions, analysis.playerColor);
     this.n = this.game.moves.length;
+    this.times = moveTimes(this.game.moves, analysis.timeControl || this.game.headers.TimeControl); // seconden per zet
     this.ply = 0;
     this.mode = 'summary';
     this.orientation = analysis.playerColor === 'b' ? 'black' : 'white';
@@ -647,6 +649,8 @@ class ReviewView {
           ${turn === c && !this.play.over ? `<span class="clock active turn">${mine ? 'aan zet' : this.play.thinking ? 'denkt…' : 'aan zet'}</span>` : ''}`;
       }
       const p = c === 'w' ? this.a.white : this.a.black;
+      // hoe lang duurde de zet die er net staat? Alleen bij wie hem deed.
+      const spent = this.curMove()?.color === c && !this.explore ? this.times[this.ply - 1] : null;
       let clock = this.baseTime;
       for (let i = Math.min(this.ply, this.n) - 1; i >= 0; i--) {
         const mv = this.game.moves[i];
@@ -655,7 +659,7 @@ class ReviewView {
       return `<div class="avatar ${c}">${escRaw((p?.name || '?').slice(0, 2).toUpperCase())}</div>
         <span class="name">${escRaw(p?.name || (c === 'w' ? 'Wit' : 'Zwart'))}</span>${c === this.a.playerColor ? '<span class="you-tag">jij</span>' : ''}
         ${p?.rating ? `<span class="rating">(${escRaw(p.rating)})</span>` : ''}${c === this.a.playerColor ? rateDiff(this.rateDelta) : ''}${md}
-        ${clock !== null && clock !== undefined ? `<span class="clock ${turn === c ? 'active' : ''}">${fmtClock(clock)}</span>` : ''}`;
+        ${spent !== null ? `<span class="spent" title="Zo lang duurde deze zet">${timeText(spent)}</span>` : ''}${clock !== null && clock !== undefined ? `<span class="clock ${turn === c ? 'active' : ''}">${fmtClock(clock)}</span>` : ''}`;
     };
     const topColor = this.orientation === 'white' ? 'b' : 'w';
     $('#pb-top', this.root).innerHTML = info(topColor);
@@ -1094,7 +1098,10 @@ class ReviewView {
       this.openCls = null;
       this.toggleClass(table, cls);
     }
+    const pcTimes = this.a.playerColor && timeSummary(this.game.moves, this.times, this.a.playerColor);
     if (r.opening) body.append(h(`<div class="muted">Opening: <b style="color:var(--text)">${esc(r.opening.name)}</b> (${esc(r.opening.eco)})</div>`));
+    const time = pcTimes && `<div class="muted">Tijd per zet: meestal <b style="color:var(--text)">${timeText(pcTimes.usual)}</b>, het langst ${timeText(pcTimes.longest.t)} bij ${this.gameLink(pcTimes.longest.ply, this.moveLabel(r.moves[pcTimes.longest.ply - 1]))}</div>`;
+    if (time) body.append(h(time));
     const off = offLine(this.a);
     if (off) body.append(h(`<a class="off-line" href="#/openingen/trainer/${off.line}">Zet ${Math.ceil(off.ply / 2)}: jij speelde <b>${esc(off.san)}</b>, in de trainer is het <b>${esc(off.want)}</b>. <span>Oefen dit</span></a>`));
     // belangrijke momenten
@@ -1245,6 +1252,9 @@ class ReviewView {
       // telefoon: "Een fout." of "Uitstekend van Jan." staat al in de kop erboven
       const short = t => (this.phone ? t.replace(/^(?:De beste zet|Uitstekend|Goede zet|Een fout|Niet de beste keuze|Gemiste kans)(?: van [^\s.]+)?\. (?=\S)/, '') : t);
       const text = this.linkify(short(showLine ? m.text.replace(/ (?:(?:Beter(?: voor .+?)? was|Nog sterker was) .*|\S+ was net iets beter\.|Objectief was \S+ iets sterker\.)$/, '') : m.text), this.ply, { hide });
+      // hoe lang duurde deze zet? Op een telefoon in de kop, anders naast de klok; een snelle fout krijgt een zin achteraan
+      const spent = this.times[this.ply - 1];
+      const rush = m.color === this.a.playerColor && rushed(m, spent) ? ` <span class="rush">Je speelde dit in ${timeText(spent)}, met nog ${fmtClock(m.clock)} op de klok.</span>` : '';
       const play = (t, title) => `<button type="button" class="play-line" title="${title}">${t}</button>`;
       let best = '';
       // telefoon: de beste zet staat altijd in beeld op een vaste regel onderin het vak, de reden loopt mee in de tekst
@@ -1265,8 +1275,8 @@ class ReviewView {
       const retryLine = this.phone && hide && BAD.includes(m.cls) ? '<div class="bestline one"><span class="bl-moves">Zie jij een betere zet?</span><button type="button" class="play-line" data-retry>Probeer opnieuw</button></div>' : '';
       const end = this.endHere();
       const endLine = end ? `<div class="end-line"><b>${esc(end.title)}</b> ${escRaw(this.endSub(end))}</div>` : '';
-      const coach = this.coach(`${endLine}<div class="head">${clsIcon(m.cls, 24, m.gold)}<span class="ttl" title="${escRaw(sanWords(m.san))}">${esc(this.moveLabel(m))} ${VERB[m.cls]}</span><span class="ev ${evClass(ev)}" title="${escRaw(evalWords(ev))}">${esc(fmtEval(ev))}</span>${info('eval')}</div>
-        <div class="txt">${text}${this.phone && showLine ? why : ''}</div>${best}${next}${retryLine}`);
+      const coach = this.coach(`${endLine}<div class="head">${clsIcon(m.cls, 24, m.gold)}<span class="ttl" title="${escRaw(sanWords(m.san))}">${esc(this.moveLabel(m))} ${VERB[m.cls]}</span>${this.phone && spent !== null ? `<span class="spent" title="Zo lang duurde deze zet">${timeText(spent)}</span>` : ''}<span class="ev ${evClass(ev)}" title="${escRaw(evalWords(ev))}">${esc(fmtEval(ev))}</span>${info('eval')}</div>
+        <div class="txt">${text}${this.phone && showLine ? why : ''}${rush}</div>${best}${next}${retryLine}`);
       $('[data-retry]', coach)?.addEventListener('click', () => this.startRetry());
       $$('[data-follow]', coach).forEach(b => b.addEventListener('click', () => { const { ucis } = follow[b.dataset.follow]; this.startExplore(after, ucis[0], ucis); }));
       $$('[data-line]', coach).forEach(b => b.addEventListener('click', () => {
