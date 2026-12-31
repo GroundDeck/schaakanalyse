@@ -4,6 +4,7 @@ import { Chessground } from '../vendor/chessground.js';
 import { attachArrows } from './arrows.js';
 import { attachFx } from './board-fx.js';
 import { tacticArrows } from '../lib/tactics.js';
+import { highlightAt, wonText } from '../lib/highlights.js';
 import { gameTakeaways } from '../lib/game-summary.js';
 import { Chess } from '../vendor/chess.js';
 import { parseGame, material, PIECE_NAME, pvToSan, formatLine } from '../lib/game.js';
@@ -30,6 +31,7 @@ import { PREVIEW_BLUE, BRUSHES, markSquares, EVALBAR_HTML, uciMove, arrow, squar
 
 const END_MS = 3400; // zo lang staat de uitslag in beeld (gelijk aan css/app.css)
 const END_HOLD_MS = 900; // zo lang doet de knop erna nog niets
+const TAG_MS = 2700; // zo lang staat de naam van een tactiek bij het icoontje (gelijk aan css/app.css)
 const CELEBRATE_MS = 1900; // duur van de animatie bij Briljant/Geweldig/Lastig (gelijk aan css/app.css)
 const PER_POSITION_MS = 2500; // tijdslimiet per stelling bij een volledige partij-analyse
 const STACKED = matchMedia('(max-width: 900px), (orientation: portrait) and (max-width: 1100px)'); // bord boven, paneel eronder (css/app.css)
@@ -378,6 +380,7 @@ class ReviewView {
     // bijzondere zet (Briljant/Geweldig/Lastig) bereikt: korte animatie op het bord, zoals bij chess.com
     const cm = this.curMove();
     this.celebrate = this.ply !== old && cm && SPECIAL.includes(cm.cls) ? { ply: this.ply, t0: performance.now() } : null;
+    if (this.ply !== old) this.tag = { ply: this.ply, t0: performance.now() + (this.celebrate ? CELEBRATE_MS : 160) };
     this.update();
     this.toBoard();
     // geluid: vooruit = het geluid van die zet (slaan, schaak …), terug = gewone tik
@@ -514,7 +517,31 @@ class ReviewView {
     }
     const b = this.badge(m.cls, m.to);
     if (elapsed < CELEBRATE_MS) { b.classList.add('pop'); b.style.animationDelay = `${-Math.round(elapsed)}ms`; }
+    this.drawTag(ov, m);
     ov.append(b);
+  }
+
+  // Bij een vork, penning of iets anders dat echt materiaal wint: het icoontje klapt even uit tot een labeltje met de naam
+  drawTag(ov, m) {
+    if (this.mode !== 'review' || this.tag?.ply !== this.ply || !store.setting('moveTags')) return;
+    const at = performance.now() - this.tag.t0;
+    if (at > TAG_MS) return;
+    this.tagCache ||= new Map();
+    if (!this.tagCache.has(this.ply)) {
+      let found = null;
+      try { found = highlightAt(this.game, this.review, this.a.positions, this.ply); } catch (e) { console.warn('labeltje', e); }
+      this.tagCache.set(this.ply, found);
+    }
+    const t = this.tagCache.get(this.ply);
+    if (!t) return;
+    const { col, row } = this.sqPos(m.to);
+    const mine = m.color === this.a.playerColor || !this.a.playerColor;
+    const won = wonText(t, mine);
+    const el = h(`<div class="move-tag ${col > 3 ? 'left' : ''}"><span><b>${(!mine && t.theirs) || t.label}</b>${won ? ` ${won}` : ''}</span></div>`);
+    Object.assign(el.style, { left: `${(col + 1) * 12.5}%`, top: `${row * 12.5}%`, animationDelay: `${-Math.round(at)}ms` });
+    el.style.setProperty('--cls', CLS[m.cls].color);
+    el.firstChild.style.animationDelay = el.style.animationDelay;
+    ov.append(el);
   }
 
   // Is de partij hier afgelopen (ook tijdens verkennen of tegen de computer)? null = nee.
