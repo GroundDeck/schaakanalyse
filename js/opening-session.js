@@ -4,31 +4,40 @@ import { Chess } from '../vendor/chess.js';
 import * as store from './store.js';
 import { $, h, figHtml as esc } from './util.js';
 import { ICON } from './icons.js';
-import { START_FEN } from '../lib/game.js';
-import { courseById, recordRun, dayNo, GAPS } from '../lib/opening-trainer.js';
+import { START_FEN, fenKey } from '../lib/game.js';
+import { fmtEval, lineEval, winPct } from '../lib/review.js';
+import { explainCandidate } from '../lib/explain-move.js';
+import { levelForRating } from '../lib/bot.js';
+import { opponentMove } from './opponent.js';
+import { courseById, coursesOf, DEFAULT_COURSES, recordRun, dayNo } from '../lib/opening-trainer.js';
 import { BoardSession } from './board-session.js';
-import { arrow } from './board-ui.js';
+import { arrow, uciMove } from './board-ui.js';
 import { playSound, playMove } from './sound.js';
 
 const COLOR = { w: 'Wit', b: 'Zwart' };
 const REPLY_MS = 480;
 export const openingProgress = () => store.setting('openings') || {};
+// De openingen die je zelf oefent (ids). Te kiezen op de pagina van elke opening.
+export const myOpenings = () => { const ids = coursesOf(store.setting('myOpenings')).map(c => c.id); return ids.length ? ids : DEFAULT_COURSES; };
+export const myLines = (color = null) => coursesOf(myOpenings()).filter(c => !color || c.color === color).flatMap(c => c.lines);
 const inDays = n => (n <= 0 ? 'straks nog een keer' : n === 1 ? 'morgen weer' : `over ${n} dagen weer`);
 
 export class OpeningSession extends BoardSession {
   // next(vorige) geeft de volgende lijn (of null); mix = opwarmen of de training van vandaag
   constructor(root, item, { next = null, mix = null, brief = false } = {}) {
-    super(root, { title: '', icon: '', back: '#/openingen/trainer', mix });
+    super(root, { title: '', icon: '', back: item.trap ? '#/openingen/valletjes' : `#/openingen/leer/${item.course}`, mix });
     this.pickNext = next;
     this.use(item, { brief });
   }
 
-  // item = een lijn uit allCourses() of een valletje uit allTraps()
+  // item = een lijn uit een cursus of een valletje uit allTraps()
   // teach = eerst voordoen; brief = opwarmen: een nieuwe lijn alleen voordoen, dat is genoeg
   use(item, { teach = !item.trap && !openingProgress()[item.id], brief = false } = {}) {
     this.token++;
     this.walk = null;
+    this.free = null; // zelf een zet voor de tegenpartij proberen
     this.item = item;
+    if (!this.mix) this.back = item.trap ? '#/openingen/valletjes' : `#/openingen/leer/${item.course}`;
     this.teach = teach;
     this.brief = brief;
     this.pos = 0;
@@ -39,7 +48,7 @@ export class OpeningSession extends BoardSession {
     this.said = null; // uitleg bij de zet die je net goed deed
     this.over = null;
     const course = item.trap ? null : courseById(item.course);
-    this.setTitle(item.trap ? 'Valletje' : `Opening: ${course.title}`, ICON.book);
+    this.setTitle(item.trap ? 'Valletje' : course.title, ICON.book);
     const lead = item.trap ? item.leadMoves.at(-1) : null;
     this.base = lead ? lead.fen : START_FEN;
     this.fen = lead ? lead.before : START_FEN;
@@ -86,6 +95,7 @@ export class OpeningSession extends BoardSession {
   }
 
   onUserMove(from, to) {
+    if (this.free) return this.freeMove(from, to);
     const m = this.want;
     if (!this.myTurn) return this.render();
     if (from + to === m.uci.slice(0, 4)) {
@@ -111,7 +121,18 @@ export class OpeningSession extends BoardSession {
     this.render();
   }
 
+  // Boven de uitleg staat altijd welke opening en welke lijn dit is
+  cloud(o) {
+    super.cloud(o);
+    const { item } = this;
+    const total = Math.ceil(item.moves.length / 2);
+    const where = item.trap ? `Valletje · ${item.title}` : `${courseById(item.course).title} · ${item.title}`;
+    $('#cloud .bubble', this.root).prepend(h(`<div class="s-where"><span>${esc(where)}</span>${this.free || this.mix ? '' : `${Math.min(total, Math.floor(this.pos / 2) + 1)}/${total}`}</div>`));
+    this.fit();
+  }
+
   render(tried = null) {
+    if (this.free) return this.renderFree();
     if (this.over) return this.renderEnd();
     const { item, teach, want } = this;
     const mine = this.myTurn;
@@ -144,6 +165,7 @@ export class OpeningSession extends BoardSession {
     const small = [];
     if (!teach) small.push([ICON.bulb, 'Hint', () => this.giveHint(), { off: !mine || this.hint >= 2 }]);
     if (!item.trap && !teach) small.push([ICON.eye, 'Voordoen', () => this.use(item, { teach: true })]);
+    if (!this.mix) small.push([ICON.flip, 'Andere zet', () => this.tryOther(), { off: !mine || (!this.pos && !item.trap) }]);
     this.bar({ small, main: teach ? this.brief ? ['Overslaan', () => this.go()] : ['Uit je hoofd', () => this.use(item, { teach: false })] : ['Overslaan', () => this.go()] });
   }
 
@@ -185,6 +207,7 @@ export class OpeningSession extends BoardSession {
     }
     const res = over.clean ? 'Foutloos!' : this.miss ? `Klaar, ${this.miss} keer mis.` : 'Klaar, met een hint.';
     const small = [[ICON.retry, 'Nog eens', () => this.use(item, { teach: false })]];
+    if (!this.mix) small.push([ICON.flip, 'Andere zet', () => this.tryOther()]);
     if (item.trap) {
       this.syncBoard({ fen: this.fen, lastMove: last });
       this.cloud({ head: res, mood: over.clean ? 'ok' : null, html: `${esc(item.win)}` });
@@ -212,6 +235,99 @@ export class OpeningSession extends BoardSession {
     this.syncBoard({ fen: m.fen, lastMove: [m.from, m.to] });
     this.strip(START_FEN, sans, k => this.look(sans, k), i);
     this.cloud({ head: `${esc(m.san)} <small>${m.color === this.item.color ? 'jij' : 'tegenstander'}</small>`, html: esc(m.note || (i < all.length - this.item.moves.length ? 'Zo komt deze stelling op het bord.' : `${COLOR[m.color]} speelt een gewone zet.`)) });
+  }
+
+  // ---------- wat als de ander iets anders doet? ----------
+  // Je doet zelf een zet voor de tegenpartij, en ziet dan wat jouw beste antwoord is. Daarna kun je zo doorspelen.
+  tryOther() {
+    this.token++;
+    const all = [...(this.item.trap ? this.item.leadMoves : []), ...this.item.moves];
+    const at = all.findIndex(m => m.fen === this.fen);
+    const theirs = at >= 0 && all[at].color !== this.item.color; // de ander zette net: die zet gaat terug
+    const base = theirs ? at : at + 1;
+    this.free = { line: all.slice(0, base), was: theirs ? all[at] : null, chess: new Chess(theirs ? all[at].before : this.fen), best: new Map() };
+    this.render();
+    this.showBoard();
+  }
+  stopFree() {
+    this.token++;
+    this.free = null;
+    this.render();
+    if (!this.over && !this.myTurn) this.step();
+  }
+  freeMove(from, to) {
+    const { chess } = this.free;
+    let mv;
+    try { mv = chess.move({ from, to, promotion: 'q' }); } catch { return this.render(); }
+    this.afterFree(mv);
+  }
+  afterFree(mv) {
+    playMove(mv.san);
+    this.token++;
+    this.render();
+    if (mv.color !== this.item.color) this.findBest();
+  }
+  // De beste zet voor jou in de stelling op het bord: uit je opening als die hem kent, anders van Stockfish
+  async findBest() {
+    const { chess, best } = this.free;
+    const fen = chess.fen();
+    const my = this.token;
+    if (best.has(fen) || chess.isGameOver()) return;
+    const res = await this.live.analyse(fen, { depth: 16, multipv: 2, movetime: 1500 }).catch(() => null);
+    if (!res?.lines?.length) return;
+    const book = this.item.trap ? null : courseById(this.item.course).book.get(fenKey(fen));
+    const san = u => new Chess(fen).move(uciMove(u)).san;
+    const top = res.lines[0];
+    const wp = l => (this.item.color === 'w' ? winPct(lineEval(l)) : 100 - winPct(lineEval(l)));
+    const why = book?.note || explainCandidate(fen, top.uci, { pv: top.pv, mate: top.mate, cp: top.cp, opening: true }).main || '';
+    best.set(fen, {
+      uci: book?.uci || top.uci, san: book?.san || san(top.uci), why, book: !!book, ev: fmtEval(lineEval(top)),
+      also: !book && res.lines[1] && wp(top) - wp(res.lines[1]) < 3 ? san(res.lines[1].uci) : null,
+    });
+    if (this.free && my === this.token) this.render();
+  }
+  async computerMove() {
+    const { chess, line } = this.free;
+    const my = ++this.token;
+    this.free.busy = true;
+    this.render();
+    const fens = [START_FEN, ...line.map(m => m.fen)];
+    const mine = chess.history({ verbose: true });
+    const r = await opponentMove(() => this.def(), [...fens, ...mine.map(m => m.after)], levelForRating(1100)).catch(() => null);
+    if (!this.free || my !== this.token) return;
+    this.free.busy = false;
+    if (r) this.afterFree(chess.move(uciMove(r.uci))); else this.render();
+  }
+  undoFree() {
+    const { chess } = this.free;
+    this.token++;
+    chess.undo();
+    playSound('move');
+    this.render();
+    if (chess.turn() === this.item.color) this.findBest();
+  }
+  renderFree() {
+    const { item, free } = this;
+    const { chess, line } = free;
+    const mine = chess.turn() === item.color;
+    const other = COLOR[item.color === 'w' ? 'b' : 'w'].toLowerCase();
+    const hist = chess.history({ verbose: true });
+    const last = hist.at(-1) || (line.at(-1) && { from: line.at(-1).from, to: line.at(-1).to });
+    const best = mine ? free.best.get(chess.fen()) : null;
+    const over = chess.isGameOver();
+    this.syncBoard({ fen: chess.fen(), lastMove: last && [last.from, last.to], movableColor: over || free.busy ? undefined : chess.turn() === 'w' ? 'white' : 'black', shapes: best ? [arrow(best.uci, 'best')] : [] });
+    this.bars();
+    if (over) this.cloud({ head: chess.isCheckmate() ? 'Schaakmat' : 'Remise', html: 'Zet terug of ga terug naar de lijn.' });
+    else if (free.busy) this.cloud({ head: 'De tegenpartij denkt na', html: '<span class="spin"></span>' });
+    else if (!mine) this.cloud({ head: `Zet nu zelf een stuk van ${other}`, html: hist.length ? 'Wat zou je tegenstander nu doen? Je kunt de computer ook laten zetten.' : `${free.was ? `In deze lijn speelt ${other} hier <b>${esc(free.was.san)}</b>. ` : ''}Doe een andere zet, dan laat ik zien wat jouw beste antwoord is.` });
+    else if (!best) this.cloud({ head: `En na ${esc(last.san)}?`, html: '<span class="spin"></span> Ik zoek je beste zet…' });
+    else this.cloud({ head: `Na ${esc(last.san)} speel je ${esc(best.san)}`, mood: 'ok', html: `${best.book ? 'Dit zit ook in je opening. ' : ''}${esc(best.why)}${best.also ? ` <b>${esc(best.also)}</b> is ongeveer even goed.` : ''} <small>Stand: ${best.ev}</small>` });
+    const sans = [...line.map(m => m.san), ...hist.map(m => m.san)];
+    this.strip(START_FEN, sans, null, sans.length - 1);
+    this.bar({
+      small: [[ICON.undo, 'Zet terug', () => this.undoFree(), { off: !hist.length || free.busy }], [ICON.bot, 'Computer', () => this.computerMove(), { off: mine || over || free.busy }]],
+      main: ['Terug naar de lijn', () => this.stopFree(), { green: !!best }],
+    });
   }
 
   go() {

@@ -8,8 +8,8 @@ import { Session, progress } from './training-session.js';
 import * as aa from './auto-analyse.js';
 import { renderPuzzles, cleanupPuzzles } from './puzzle-page.js';
 import { Daily, WarmUp, GameSet, dailyCard, practised } from './mix.js';
-import { openingProgress } from './opening-session.js';
-import { allCourses, isLearned } from '../lib/opening-trainer.js';
+import { openingProgress, myLines } from './opening-session.js';
+import { isLearned } from '../lib/opening-trainer.js';
 import { renderCoach, cleanupCoach } from './coach-page.js';
 
 let active = null;
@@ -108,8 +108,8 @@ async function renderOverview(root) {
       <a class="mod-card" href="#/training/puzzels"><div class="mod-top"><div class="mod-icon">${pieceIcons('♞')}</div><div><div class="mod-title">Puzzels</div><div class="mod-sub">Op jouw niveau, per thema of op tijd</div></div></div>
         <div class="mod-desc">Duizenden puzzels uit echte partijen: vorken, penningen, mat en meer. Ze groeien mee met wat je kunt.</div>
         <div class="mod-stat">${store.setting('puzzles')?.n ? `Puzzelrating ${store.setting('puzzles').rating} · ${store.setting('puzzles').n} gedaan` : 'Nog niet geoefend'}</div></a>
-      <a class="mod-card" href="#/openingen/trainer"><div class="mod-top"><div class="mod-icon">${pieceIcons('♝')}</div><div><div class="mod-title">Openingstrainer</div><div class="mod-sub">Je opening met wit en met zwart</div></div></div>
-        <div class="mod-desc">Leer je opening uit je hoofd, met bij elke zet waarom. Ook: wat is daarna je plan, en bekende valletjes.</div>
+      <a class="mod-card" href="#/openingen"><div class="mod-top"><div class="mod-icon">${pieceIcons('♝')}</div><div><div class="mod-title">Openingen</div><div class="mod-sub">Leer bekende openingen, met wit en met zwart</div></div></div>
+        <div class="mod-desc">Van London en Italiaans tot Caro-Kann. Bij elke zet staat waarom, en aan het eind wat je plan is. Ook met bekende valletjes.</div>
         <div class="mod-stat">${openingStat()}</div></a>
       <a class="mod-card" href="#/training/coach"><div class="mod-top"><div class="mod-icon">${ICON.coach}</div><div><div class="mod-title">Speel met de coach</div><div class="mod-sub">Een hele partij met uitleg bij elke zet</div></div></div>
         <div class="mod-desc">Speel tegen de computer op jouw niveau. De coach zegt wat je zet doet, waarschuwt als iets misgaat en laat je de zet terugnemen.</div>
@@ -167,7 +167,7 @@ async function checkNewGames(root, data, recent) {
 }
 
 function openingStat() {
-  const lines = allCourses().flatMap(c => c.lines);
+  const lines = myLines();
   const n = lines.filter(l => isLearned(openingProgress(), l.id)).length;
   return Object.keys(openingProgress()).length ? `${n} van ${lines.length} lijnen geleerd` : 'Nog niet geoefend';
 }
