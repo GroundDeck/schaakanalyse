@@ -11,7 +11,7 @@ import * as aa from './auto-analyse.js';
 
 const REPO = 'https://github.com/GroundDeck/schaakanalyse';
 const options = (list, cur) => list.map(([v, t]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${t}</option>`).join('');
-// Voorbeeldbord: loper slaat f7 met schaak, dus wiebelen, een pad en een trillende koning in één zet
+// Voorbeeldbord: loper slaat f7 met schaak, dus een spoor, een geslagen stuk en een trillende koning in één zet
 const EXAMPLE = ['r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4', 'r1bqkb1r/pppp1Bpp/2n2n2/4p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 0 4'];
 const LIVELY = [['vol', 'Levendig'], ['rustig', 'Rustig'], ['uit', 'Uit']];
 

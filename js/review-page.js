@@ -28,6 +28,8 @@ import { playSound, playMove, soundEnabled } from './sound.js';
 import { PRACTICE_EVENT, openPractice, playOverText } from './practice.js';
 import { PREVIEW_BLUE, BRUSHES, markSquares, EVALBAR_HTML, uciMove, arrow, squarePos, clsBadge, paintEvalBar, gameOverText, hexA, graphSvg, fitCloud } from './board-ui.js';
 
+const END_MS = 3400; // zo lang staat de uitslag in beeld (gelijk aan css/app.css)
+const END_HOLD_MS = 900; // zo lang doet de knop erna nog niets
 const CELEBRATE_MS = 1900; // duur van de animatie bij Briljant/Geweldig/Lastig (gelijk aan css/app.css)
 const PER_POSITION_MS = 2500; // tijdslimiet per stelling bij een volledige partij-analyse
 const STACKED = matchMedia('(max-width: 900px), (orientation: portrait) and (max-width: 1100px)'); // bord boven, paneel eronder (css/app.css)
@@ -361,7 +363,7 @@ class ReviewView {
     }
     if (this.retry) this.retry = null;
     if (this.mode === 'summary') this.mode = 'review';
-    if (what === 'next' && this.ply >= this.n) { this.endT0 = null; this.celebrate = null; return this.drawOverlay(); } // nog een keer laten zien hoe het afliep
+    if (what === 'next' && this.ply >= this.n) { if (this.endBusy()) return; this.endT0 = null; this.celebrate = null; return this.drawOverlay(); } // nog een keer laten zien hoe het afliep
     const p = { first: 0, prev: this.ply - 1, next: this.ply + 1, last: this.n }[what];
     this.goTo(p);
   }
@@ -384,7 +386,7 @@ class ReviewView {
       else playSound('move');
       if (this.ply > old && this.ply === this.n && this.gameEnd && this.gameEnd.kind !== 'mate') {
         clearTimeout(this.endSoundT);
-        this.endSoundT = setTimeout(() => playSound('end'), 450); // mat heeft al een eigen geluid
+        this.endSoundT = setTimeout(() => playSound('end'), 200); // mat heeft al een eigen geluid
       }
     }
   }
@@ -531,31 +533,61 @@ class ReviewView {
     return end.winner === this.a.playerColor ? `Jij wint met ${color}` : name ? `${name} wint met ${color}` : `${end.winner === 'w' ? 'Wit' : 'Zwart'} wint`;
   }
 
-  // Einde van de partij: een bordje met de uitslag dat na een paar tellen verdwijnt; de tekens bij de koningen
-  // (kroon = gewonnen, # = mat, ½ = remise) blijven staan.
+  // Koppen van het bordje aan het einde: eerst wat het voor jou betekent, dan hoe het kwam
+  endTexts(end) {
+    const mine = this.play ? this.play.userColor : this.explore ? null : this.a.playerColor;
+    if (!end.winner || !mine) return { tone: end.winner ? 'win' : 'draw', head: end.title, sub: this.endSub(end) };
+    const won = end.winner === mine;
+    const opp = this.play ? 'de computer' : (mine === 'w' ? this.a.black : this.a.white)?.name || 'je tegenstander';
+    const sub = {
+      mate: 'Schaakmat', resigned: won ? `${opp} gaf op` : 'Je gaf op', timeout: won ? `De tijd van ${opp} was op` : 'Je tijd was op',
+      abandoned: won ? `${opp} ging weg` : 'Je verliet de partij',
+    }[end.how] || '';
+    return { tone: won ? 'win' : 'loss', head: won ? 'Gewonnen!' : 'Verloren', sub };
+  }
+  // Net aangekomen op de laatste zet: wie snel doorklikt mag de uitslag niet per ongeluk overslaan
+  endBusy() { return this.endT0 !== null && performance.now() < this.endT0 + END_HOLD_MS; }
+  finish() { if (!this.endBusy()) this.nav('summary'); }
+
+  // Einde van de partij: een golf over het bord vanaf de koning die won en een bordje met de uitslag, dat na een paar tellen
+  // verdwijnt. De tekens bij de koningen (kroon = gewonnen, # = mat, ½ = remise) blijven staan.
   drawEnd(ov) {
     const end = this.endHere();
     if (!end) { this.endT0 = null; return; }
     const now = performance.now();
-    // na een bijzondere zet eerst die animatie laten uitspelen
-    this.endT0 ??= now + (this.celebrate?.ply === this.ply && !this.explore && !this.play ? CELEBRATE_MS : 300);
-    const delay = `${Math.round(this.endT0 - now)}ms`; // negatief bij opnieuw tekenen: de animatie loopt dan gewoon door
+    // meteen als het laatste stuk stilstaat; na een bijzondere zet mag het grote teken daar eerst even staan
+    this.endT0 ??= now + (this.celebrate?.ply === this.ply && !this.explore && !this.play ? 750 : 160);
+    const at = ms => `${Math.round(this.endT0 - now + ms)}ms`; // negatief bij opnieuw tekenen: de animatie loopt dan gewoon door
+    const { tone, head, sub } = this.endTexts(end);
+    let from = null;
     for (const row of new Chess(this.currentFen()).board()) {
       for (const sq of row) {
         if (sq?.type !== 'k') continue;
         const won = sq.color === end.winner;
-        const { col, row: r } = this.sqPos(sq.square);
-        const place = { left: `${col * 12.5}%`, top: `${r * 12.5}%`, animationDelay: delay };
+        const pos = this.sqPos(sq.square);
+        if (won) from = pos;
         const kind = !end.winner ? 'draw' : won ? 'won' : 'lost';
         const mark = h(`<div class="end-king ${kind}"><span>${won ? ICON.crown : !end.winner ? '½' : end.kind === 'mate' ? '#' : ICON.flag}</span></div>`);
-        Object.assign(mark.style, place);
+        Object.assign(mark.style, { left: `${pos.col * 12.5}%`, top: `${pos.row * 12.5}%`, animationDelay: at(0) });
         ov.append(mark);
       }
     }
-    const sub = this.endSub(end);
-    const banner = h(`<div class="end-banner ${end.winner ? 'win' : 'draw'}"><span class="ic">${end.winner ? ICON.crown : '½'}</span><b>${esc(end.title)}</b>${sub ? `<span class="sub">${escRaw(sub)}</span>` : ''}</div>`);
-    banner.style.animationDelay = delay;
-    ov.append(banner);
+    if (now > this.endT0 + END_MS) return;
+    const scene = h(`<div class="end-scene ${tone}"><i class="end-dim"></i></div>`);
+    if (tone === 'win' && from) {
+      for (let i = 0; i < 64; i++) {
+        const [col, row] = [i % 8, i >> 3];
+        const c = h('<i class="end-sq"></i>');
+        Object.assign(c.style, { left: `${col * 12.5}%`, top: `${row * 12.5}%`, animationDelay: at(Math.hypot(col - from.col, row - from.row) * 55) });
+        scene.append(c);
+      }
+    }
+    const rate = !this.play && !this.explore && Number.isFinite(this.rateDelta) ? rateDiff(this.rateDelta) : '';
+    const card = h(`<div class="end-card"><span class="ic">${tone === 'win' ? ICON.crown : tone === 'loss' ? ICON.king_down : '½'}</span><b class="head">${esc(head)}</b>${sub ? `<span class="sub">${escRaw(sub)}</span>` : ''}${rate ? `<span class="rate">${rate} rating</span>` : ''}</div>`);
+    scene.append(card);
+    for (const el of [scene.firstChild, card, card.firstChild]) el.style.animationDelay = at(0);
+    card.style.setProperty('--at', at(0));
+    ov.append(scene);
   }
 
   sqPos(sq) { return squarePos(sq, this.orientation); }
@@ -837,7 +869,7 @@ class ReviewView {
       small(ICON.play, 'Laat zien', () => this.playLine(m.show.line), { off: !(m?.show.line.length > 1) });
       prev(() => this.nav('prev'), this.ply <= 0);
       if (this.ply < this.n) next('Verder', () => this.nav('next'));
-      else next('Klaar', () => this.nav('summary'));
+      else next('Klaar', () => this.finish());
     }
   }
 
@@ -874,7 +906,7 @@ class ReviewView {
       next = () => this.resumeReview();
     } else if (this.ply >= this.n) {
       label = 'Naar het overzicht';
-      next = () => this.nav('summary');
+      next = () => this.finish();
     }
     const title = this.play ? 'Zet terug' : 'Vorige zet (←)';
     nav.replaceChildren(
