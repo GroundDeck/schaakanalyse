@@ -299,6 +299,9 @@ cg-board {
 cg-board square.last-move { background-color: var(--lm, rgba(255, 255, 51, 0.45)); }
 cg-board square.mark-target { background-color: rgba(235, 97, 80, 0.72); }
 cg-board square.mark-own { background-color: rgba(178, 104, 60, 0.6); }
+/* een stuk dat zomaar geslagen kan worden: rode gloed met een rand; zachter als je het nog kunt redden */
+cg-board square.mark-hang, cg-board square.mark-hang-soon { background-image: radial-gradient(circle at center, rgba(255, 60, 30, .38) 0 24%, rgba(255, 60, 30, .08) 70%); box-shadow: inset 0 0 0 2px rgba(255, 60, 30, .8); }
+@keyframes hang-in { from { opacity: 0; } }
 /* cirkels en pijlen die je zelf tekent: standaard dun en half doorzichtig, op een bruin bord zag je ze amper */
 .cg-wrap .cg-shapes { opacity: .92; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px rgba(0, 0, 0, .6)); }
 .cg-wrap .cg-shapes circle { stroke-width: .11; }

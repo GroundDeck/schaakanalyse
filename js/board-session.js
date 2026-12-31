@@ -14,7 +14,7 @@ import { ICON, clsIcon } from './icons.js';
 import { walkSteps } from '../lib/walk.js';
 import { BRUSHES, markSquares, fitCloud } from './board-ui.js';
 import { createEngine, LiveAnalyser } from './engine-web.js';
-import { playSound, playMove, soundEnabled } from './sound.js';
+import { playSound, playMove, soundEnabled, wake as wakeSound } from './sound.js';
 
 export class BoardSession {
   // mix = de training van vandaag (js/mix.js): die kiest dan de volgende oefening en houdt de stand bij
@@ -70,7 +70,7 @@ export class BoardSession {
       const on = !soundEnabled();
       store.setSetting('sound', on);
       e.currentTarget.innerHTML = on ? ICON.sound : ICON.mute;
-      if (on) playSound('move');
+      if (on) { wakeSound(); playSound('move'); }
     });
     this.orientation = 'white';
     this.cg = Chessground($('#board', this.root), {
