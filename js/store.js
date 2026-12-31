@@ -11,7 +11,7 @@ export const IS_SERVER = !IS_EXTENSION && location.protocol.startsWith('http') &
 export const IS_WEB = !IS_EXTENSION && !IS_SERVER && location.protocol.startsWith('http');
 
 // ---------- instellingen ----------
-const DEFAULTS = { user: '', depth: 14, showBest: true, liveBest: false, camOverlay: true, camCorners: null, intercept: true, sound: true, soundSet: 'hout', training: null, puzzles: null, coachGame: null, coachWarn: true, autoAnalyse: true, autoSince: null, autoMax: 0, notation: 'fig', board: 'brown', pieces: 'eigen', lively: 'vol' };
+const DEFAULTS = { user: '', depth: 14, showBest: true, liveBest: false, camOverlay: true, camCorners: null, intercept: true, sound: true, soundSet: 'hout', training: null, daily: null, gamesDone: null, puzzles: null, coachGame: null, coachWarn: true, autoAnalyse: true, autoSince: null, autoMax: 0, notation: 'fig', board: 'brown', pieces: 'eigen', lively: 'vol', hangWiggle: true };
 export function setting(key) {
   const v = localStorage.getItem('sa.' + key);
   return v === null ? DEFAULTS[key] : JSON.parse(v);
@@ -183,7 +183,7 @@ export async function myRating() {
 
 // Back-up: al je analyses, favorieten en trainingsvoortgang in één bestand (om te verhuizen naar een andere browser/computer)
 export async function exportBackup() {
-  return { app: 'schaakanalyse', version: 1, exported: new Date().toISOString(), user: setting('user'), training: setting('training'), puzzles: setting('puzzles'), analyses: await fullAnalyses(), live: savedGames(), favorites: await exportFavorites() };
+  return { app: 'schaakanalyse', version: 1, exported: new Date().toISOString(), user: setting('user'), training: setting('training'), daily: setting('daily'), puzzles: setting('puzzles'), analyses: await fullAnalyses(), live: savedGames(), favorites: await exportFavorites() };
 }
 export async function importBackup(data) {
   if (!data || data.app !== 'schaakanalyse' || !Array.isArray(data.analyses)) throw new Error('Dit is geen back-up van Mijn Schaakanalyse.');
@@ -196,6 +196,7 @@ export async function importBackup(data) {
   mergeSaved(data.live);
   await importFavorites(data.favorites);
   if (data.training && !setting('training')) setSetting('training', data.training);
+  if (data.daily && !setting('daily')) setSetting('daily', data.daily);
   if (data.puzzles && !setting('puzzles')) setSetting('puzzles', data.puzzles);
   if (data.user && !setting('user')) setSetting('user', data.user);
   return n;

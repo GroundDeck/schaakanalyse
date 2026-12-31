@@ -13,6 +13,8 @@ import { analyseGameRecord, withPerspective, recordOf, recordWithPerspective, re
 import { colorOf } from '../lib/chesscom.js';
 import { endOfGame, endOfPosition } from '../lib/game-end.js';
 import * as aa from './auto-analyse.js';
+import { hanging } from '../lib/exchange.js';
+import { gameMoments } from '../lib/training.js';
 import { gameRating, skillGrades, baseline, SKILLS, SKILL_NL } from '../lib/skills.js';
 import { info } from './glossary.js';
 import { BOT_LEVELS, levelById, levelForRating, pickBotMove } from '../lib/bot.js';
@@ -456,7 +458,16 @@ class ReviewView {
     }
     this.cg.set({ fen, turnColor: turn, lastMove, check: chess.inCheck() ? turn : false, movable: { color: movable, dests }, highlight: { custom: markSquares(squares) } });
     this.cg.setAutoShapes(shapes);
+    this.cg.fxHang(this.preview || this.play || this.retry || this.mode !== 'review' ? [] : this.loose(fen, lastMove));
     this.drawOverlay();
+  }
+
+  // Stukken (geen pionnen) die nu zomaar geslagen kunnen worden. Wie net iets sloeg telt niet mee: terugslaan is gewoon ruilen.
+  loose(fen, lastMove) {
+    if (!store.setting('hangWiggle')) return [];
+    const m = this.explore ? this.explore.chess.history({ verbose: true }).at(-1) : this.game.moves[this.ply - 1];
+    const took = m?.captured || m?.san?.includes('x') ? lastMove?.[1] : null;
+    return [...hanging(fen, 'w'), ...hanging(fen, 'b')].filter(p => p.type !== 'p' && p.square !== took).map(p => p.square);
   }
 
   // Tactiekpijlen voor zet `ply` van de partij (onthouden per zet)
@@ -1020,7 +1031,7 @@ class ReviewView {
     const pc = this.a.playerColor;
     const key = r.moves.filter(m => (!pc || m.color === pc) && ['blunder', 'mistake', 'miss', ...SPECIAL].includes(m.cls));
     if (key.length) {
-      body.append(h(`<div class="section-title">Belangrijke momenten <span class="hint">${pc ? 'van jou' : ''} – klik om erheen te gaan</span></div>`));
+      body.append(h(`<div class="section-title">Belangrijke momenten <span class="hint">${pc ? 'van jou' : ''} – klik om erheen te gaan</span>${this.canPractise() ? `<a class="btn btn-small" href="#/training/potje/${encodeURIComponent(this.a.id)}/partij">${ICON.target} Oefen</a>` : ''}</div>`));
       const list = h('<div class="moments"></div>');
       for (const m of key.slice(0, 12)) {
         list.append(this.momentRow(m));
@@ -1031,6 +1042,9 @@ class ReviewView {
     body.append(h(`<div class="muted small" style="margin-top:6px">Wijkt het af van chess.com? ${info('chesscom')}</div>`));
     if (!this.practice) body.append(this.gameTools());
   }
+
+  // Valt er iets te oefenen uit deze partij? (Training: "Oefen je laatste potje")
+  canPractise() { return !this.practice && (this.nMoments ??= gameMoments(this.a).length) > 0; }
 
   momentRow(m) {
     const b = h(`<button class="moment">${clsIcon(m.cls, 20)}<span class="mv">${esc(this.moveLabel(m))}</span><span class="txt">${this.linkify(m.brief, m.ply)}</span></button>`);

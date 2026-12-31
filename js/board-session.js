@@ -17,16 +17,18 @@ import { createEngine, LiveAnalyser } from './engine-web.js';
 import { playSound, playMove, soundEnabled } from './sound.js';
 
 export class BoardSession {
-  constructor(root, { title, icon, back = '#/training' }) {
+  // mix = de training van vandaag (js/mix.js): die kiest dan de volgende oefening en houdt de stand bij
+  constructor(root, { title, icon, back = '#/training', mix = null }) {
     this.root = root;
+    this.mix = mix;
     this.live = new LiveAnalyser();
     this.defEngine = null;
     this.token = 0;
     this.walk = null;
-    this.back = back;
-    this.layout(title, icon, back);
+    this.back = mix?.back || back;
+    this.layout(title, icon, this.back);
     this.onKey = e => {
-      if (e.target.closest('input, textarea, select')) return;
+      if (!this.root.isConnected || e.target.closest('input, textarea, select')) return;
       if (e.key === 'f' || e.key === 'F') this.flip();
       if (!this.walk || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
       e.preventDefault();
@@ -57,7 +59,7 @@ export class BoardSession {
           <div class="player-bar" id="pb-bottom"></div>
         </div>
         <aside class="panel">
-          <div class="panel-head"><a class="head-btn left" href="${back}" title="Terug naar training">${ICON.back}</a>${icon} ${escRaw(title)}<button class="head-btn" id="snd" title="Geluid aan/uit">${soundEnabled() ? ICON.sound : ICON.mute}</button></div>
+          <div class="panel-head"><a class="head-btn left" href="${back}" title="Terug naar training">${ICON.back}</a><span id="s-title">${icon} ${escRaw(title)}</span><button class="head-btn" id="snd" title="Geluid aan/uit">${soundEnabled() ? ICON.sound : ICON.mute}</button></div>
           <div class="s-cloud" id="cloud"></div>
           <div class="s-moves" id="moves" aria-label="Zetten"></div>
           <div class="panel-body" id="pbody"></div>
@@ -93,6 +95,8 @@ export class BoardSession {
     attachFx(this.cg);
   }
 
+  setTitle(title, icon) { $('#s-title', this.root).innerHTML = `${icon} ${escRaw(title)}`; }
+
   flip() {
     this.orientation = this.orientation === 'white' ? 'black' : 'white';
     this.cg.set({ orientation: this.orientation });
@@ -120,6 +124,7 @@ export class BoardSession {
     const mark = mood === 'ok' ? clsIcon('good', 24) : mood === 'no' ? clsIcon('miss', 24) : icon;
     const el = this.coach(`<div class="head ${mood || ''}">${mark}<span class="ttl">${head}</span></div><div class="txt">${html}</div>`);
     if (extra) $('.bubble', el).append(extra);
+    if (this.mix) this.mix.mark($('.bubble', el));
     $('#cloud', this.root).replaceChildren(el);
     this.fit();
   }

@@ -56,7 +56,11 @@ export function attachFx(cg) {
   const origSet = cg.set.bind(cg);
   let prev = new Map(cg.state.pieces);
   let running = [];
+  let hangKey = '';
+  let hangers = [];
   const stop = () => {
+    hangKey = '';
+    hangers = [];
     for (const x of running) x();
     running = [];
   };
@@ -185,6 +189,27 @@ export function attachFx(cg) {
     const k = lv.lean ? 7 : 4;
     act(pieceAt(cg, king), [0, -k, k, -k * 0.7, k * 0.5, 0].map(p => ({ transform: `translateX(${p}%)` })), { duration: 340, delay: wait + 90 });
   }
+
+  // Stukken die geslagen kunnen worden zonder dat het iets terugkost: even zachtjes trillen, een paar keer.
+  // Mag bij elke hertekening opnieuw gevraagd worden: dezelfde velden lopen gewoon door.
+  cg.fxHang = squares => {
+    const key = squares.join();
+    if (key === hangKey) return;
+    for (const a of hangers) a.cancel();
+    hangers = [];
+    hangKey = key;
+    const lv = fxLevel();
+    if (!lv || !key) return;
+    const r = lv.lean ? 4 : 2.5;
+    const at = [0, 0.03, 0.07, 0.11, 0.15, 0.19, 0.22, 1];
+    for (const sq of squares) {
+      const el = pieceAt(cg, sq);
+      if (!el) continue;
+      const a = el.animate([0, -r, r, -r, r, -r / 2, 0, 0].map((d, i) => ({ transform: `rotate(${d}deg)`, offset: at[i] })), { composite: 'add', duration: 2600, iterations: 3, delay: lv.move + 350 });
+      hangers.push(a);
+      running.push(() => a.cancel());
+    }
+  };
 
   cg.set = config => {
     if (!config?.fen) return origSet(config);

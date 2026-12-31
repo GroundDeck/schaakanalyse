@@ -366,6 +366,7 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(255,
 .sep { height: 1px; background: var(--line); margin: 4px 0; }
 
 .section-title { font-weight: 700; color: var(--text); font-size: 16px; display: flex; align-items: center; gap: 8px; }
+.section-title .btn { margin-left: auto; flex: none; }
 .section-title .hint { text-transform: none; font-weight: 500; letter-spacing: 0; color: var(--text-3); }
 
 /* belangrijke momenten */
@@ -1336,3 +1337,33 @@ cg-board square.cam-doubt { background-color: rgba(247, 192, 69, .55); box-shado
   .home-tools { gap: 6px; }
   .home-tools .btn:not(.icon-btn) { padding: 0 11px; gap: 6px; }
 }
+
+/* ---------- training van vandaag (js/mix.js) ---------- */
+.day-card .rec-main { margin-top: 0; }
+.day-foot { display: flex; align-items: center; gap: 22px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.day-week { display: flex; gap: 8px; flex: none; }
+.day-week span { display: grid; justify-items: center; gap: 4px; font-size: 12.5px; color: var(--text-3); }
+.day-week i { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--panel-2); font-style: normal; font-weight: 700; font-size: 13px; }
+.day-week .some i { color: var(--text); }
+.day-week .full i { background: var(--green); color: var(--ink); }
+.day-week .now { color: var(--text); font-weight: 700; }
+.day-week .now i { box-shadow: 0 0 0 2px var(--green); }
+.day-why { min-width: 0; font-size: 14px; color: var(--text-2); }
+.day-why a { color: var(--text); font-weight: 600; }
+.day-bar { display: flex; gap: 3px; flex: none; margin: 0 0 8px; }
+.day-bar i { flex: 1; height: 5px; border-radius: 3px; background: var(--b-line); }
+.day-bar i.ok { background: #5f9b34; }
+.day-bar i.did { background: #e3a008; }
+.day-bar i.cur { background: #8a857a; }
+.day-n { margin-left: auto; font-size: 13px; font-weight: 600; opacity: .7; font-variant-numeric: tabular-nums; }
+.day-sum { display: grid; gap: 8px; padding: 4px 0; }
+.day-sum div { display: flex; align-items: center; gap: 10px; }
+.day-sum b { margin-left: auto; }
+.mix-host { display: contents; }
+@media (max-width: 760px) {
+  .day-foot { flex-direction: column; align-items: stretch; gap: 12px; }
+  .day-week { justify-content: space-between; gap: 4px; }
+  .day-card .btn-green { flex: 1 1 100%; text-align: center; justify-content: center; }
+  .day-card .mod-icon.big { width: 52px; height: 52px; font-size: 30px; }
+}
+@media (max-width: 600px) { .day-bar { margin-bottom: 6px; } .section-title:has(.btn) .hint { display: none; } }
