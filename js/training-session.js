@@ -3,9 +3,9 @@
 import { Chess } from '../vendor/chess.js';
 import * as store from './store.js';
 import { $, h, esc as escRaw, figHtml as esc, pieceIcons } from './util.js';
-import { ICON } from './icons.js';
-import { startPosition, randomMateIn1, promotedSafely, kingMoves } from '../lib/training.js';
-import { candidateClass } from '../lib/explain-move.js';
+import { ICON, clsIcon } from './icons.js';
+import { startPosition, randomMateIn1, promotedSafely, kingMoves, realBlunder } from '../lib/training.js';
+import { judgeMove } from '../lib/judge.js';
 import { walkSteps, lineResult, moveSentence, whyNotMate, escapeMove, whyWrong, quietLine, solvedText, toMove } from '../lib/walk.js';
 import { PIECE_NAME, fenKey } from '../lib/game.js';
 import { BoardSession } from './board-session.js';
@@ -42,6 +42,8 @@ function recordStat(id, key, n = 1) {
   saveProgress(p);
 }
 
+const afterMove = (fen, uci) => { const c = new Chess(fen); c.move(toMove(uci)); return c; };
+
 export class Session extends BoardSession {
   constructor(root, mod, list, mix = null) {
     super(root, { title: '', icon: '', mix });
@@ -76,8 +78,11 @@ export class Session extends BoardSession {
     }
     const solved = progress().solved || {};
     const skipped = this.skipped ||= new Set();
-    let p = this.list.find(x => !solved[x.id] && !skipped.has(x.id));
-    if (!p && this.list.length) { skipped.clear(); p = this.list.find(x => !solved[x.id]) || this.list[Math.floor(Math.random() * this.list.length)]; }
+    // Blundercheck: alleen stellingen waarin je zet je echt snel iets kostte (pas nakijken als hij aan de beurt is, dat scheelt rekenen)
+    const fair = x => m.id !== 'safe' || realBlunder(x);
+    let p = this.list.find(x => !solved[x.id] && !skipped.has(x.id) && fair(x));
+    const at = Math.floor(Math.random() * this.list.length);
+    if (!p && this.list.length) { skipped.clear(); p = this.list.find(x => !solved[x.id] && fair(x)) || [...this.list.slice(at), ...this.list.slice(0, at)].find(fair); }
     if (!p) return this.renderEmpty();
     if (m.kind === 'convert') return this.startGame(p.fen, p);
     return this.startPuzzle(p);
@@ -566,29 +571,34 @@ export class Session extends BoardSession {
     z.msg = { ok: null, text: 'Even kijken…' };
     this.updatePuzzle();
     const my = this.token;
-    let lines = p.lines || [];
-    let line = lines.find(l => l.uci === uci);
-    if (!line) {
-      // zet staat niet in de opgeslagen lijst: reken de stelling erna even door
-      const res = await this.live.analyse(z.chess.fen(), { depth: 12, multipv: 1, movetime: 1500 });
-      if (my !== this.token || this.pz !== z) return;
-      const l0 = res?.lines?.[0];
-      line = l0 ? { uci, pv: [uci, ...l0.pv], cp: l0.cp, mate: l0.mate } : { uci, pv: [uci], cp: 0 };
-      if (z.chess.isCheckmate()) line = { uci, pv: [uci], mate: z.color === 'w' ? 1 : -1 };
+    // de stelling na een zet doorrekenen; geeft een regel zoals in de opgeslagen lijst
+    const calc = async (move, pos) => {
+      if (pos.isCheckmate()) return { uci: move, pv: [move], mate: z.color === 'w' ? 1 : -1 };
+      const l = (await this.live.analyse(pos.fen(), { depth: 14, multipv: 1, movetime: 1500 }))?.lines?.[0];
+      return l ? { uci: move, pv: [move, ...l.pv], cp: l.cp, mate: l.mate } : null;
+    };
+    const stale = () => my !== this.token || this.pz !== z;
+    const judge = (a, b) => judgeMove({ fen, best: a, line: b, color: z.color, rating: p.rating, goal: this.mod.id === 'free' ? 'win' : 'keep' });
+    const known = p.lines.find(l => l.uci === uci);
+    let best = p.lines[0];
+    let line = known || await calc(uci, z.chess);
+    if (stale()) return;
+    line ||= { uci, pv: [uci], cp: 0 };
+    const again = !!p.playedUci && uci === p.playedUci;
+    let v = judge(best, line);
+    if (!v.ok && !again && v.why !== 'mate' && v.drop < 0.25) {
+      // twijfelgeval: de bewaarde lijst kan minder diep gerekend zijn, dus reken beide zetten nog even na voor je hem afkeurt
+      const deep = z.deep ||= await calc(best.uci, afterMove(fen, best.uci));
+      const own = known ? await calc(uci, z.chess) : line;
+      if (stale()) return;
+      if (deep && own) { best = deep; line = own; v = judge(best, line); }
     }
     z.busy = false;
-    const best = lines[0] || line;
-    const { cls } = candidateClass(best, line, z.color);
-    const score = l => { const s = l.mate !== undefined ? (l.mate > 0 ? 10000 - l.mate : -10000 - l.mate) : l.cp; return z.color === 'w' ? s : -s; };
-    const cpLoss = score(best) - score(line);
-    let ok;
-    if (this.mod.id === 'free') ok = uci === best.uci || cpLoss <= 120;
-    else ok = uci !== p.playedUci && (uci === best.uci || cpLoss <= 150 || ['best', 'excellent', 'good'].includes(cls));
     const ucis = quietLine(fen, line.pv?.length ? line.pv : [uci]);
-    if (ok) return this.puzzleSolved(z, { label: uci === best.uci ? 'Beste zet' : 'Jouw zet', fen, ucis, color: z.color, engine: true, best: uci === best.uci });
+    if (v.ok && !again) return this.puzzleSolved(z, { label: v.best ? 'Beste zet' : 'Jouw zet', fen, ucis, color: z.color, engine: true, best: v.best, bestNet: v.bestNet, at: v.at });
     const mate = line.mate !== undefined ? (z.color === 'w' ? line.mate : -line.mate) : 0;
-    const why = whyWrong(fen, ucis, z.color, { mate, goal: lineResult(fen, quietLine(fen, best.pv), z.color, { engine: true }) });
-    return this.puzzleWrong(z, `${p.playedUci && uci === p.playedUci ? 'Deze zet speelde je ook in de partij. ' : ''}${why}`, ucis);
+    const why = whyWrong(fen, ucis, z.color, { mate, goal: lineResult(fen, quietLine(fen, best.pv), z.color, { engine: true }), at: v.at, eval: v.why === 'eval' });
+    return this.puzzleWrong(z, `${again ? 'Deze zet speelde je ook in de partij. ' : ''}${why}`, ucis, v.near && !again);
   }
 
   // De reeksen die je bij deze oefening kunt naspelen; own = jouw eigen (goede) zet
@@ -616,27 +626,29 @@ export class Session extends BoardSession {
     this.updatePuzzle();
     const result = lineResult(own.fen, own.ucis, z.color, { engine: own.engine });
     // soms was er al iets kwijt: dan is de beste zet die met de minste schade
-    if (own.engine && result.net < 0) result.text = `Helemaal zonder schade kan het hier niet meer. ${result.text}`;
+    const lower = t => t.charAt(0).toLowerCase() + t.slice(1);
+    if (own.engine && result.net < 0 && result.net >= -2 && !result.won.length && String(result.lost) === 'p') result.text = 'Het kost je hooguit een pion.';
+    else if (own.engine && result.net < 0 && result.text) result.text = own.bestNet >= 0 ? `${own.at > 4 ? 'Later kost het je wel iets' : 'Het kost je wel iets'}: ${lower(result.text)}` : `Helemaal zonder schade kan het hier niet meer. ${result.text}`;
     if (own.engine) own.end = result.text;
     let html = solvedText(walkSteps(own.fen, own.ucis, z.color), result);
     if (own.engine && !own.best) html += '\nEr was nog een iets betere zet: kijk bij Beste zet.';
     this.openWalk({
       tabs: this.puzzleTabs(z, own), pos: z.chess.history().length,
-      note: { head: z.tries || z.peeked ? 'Goed!' : 'Goed, in één keer!', mood: 'ok', html: esc(html).replaceAll('\n', '<br>') },
+      note: { head: z.tries || z.near || z.peeked ? 'Goed!' : 'Goed, in één keer!', mood: 'ok', html: esc(html).replaceAll('\n', '<br>') },
       small: [[ICON.retry, 'Opnieuw', () => this.startPuzzle(z.p)]],
       main: ['Volgende', () => this.go(), { green: true }],
     });
   }
 
   // line = de zetten vanaf het begin van de oefening die laten zien waarom het niet werkt
-  puzzleWrong(z, text, line = null) {
-    z.tries++;
+  // near = geen echte fout, maar er is duidelijk iets beters: nog een keer proberen mag, zonder dat het als fout telt
+  puzzleWrong(z, text, line = null, near = false) {
+    if (near) z.near = true; else z.tries++;
     this.mix?.tried();
-    z.msg = { ok: false, text };
+    z.msg = { ok: false, near, text: near ? `${text} Er is een betere zet, zoek nog even verder.` : text };
     z.wrong = line;
     z.wrongPos = z.chess.history().length;
-    recordStat(this.mod.id, 'tries');
-    playSound('wrong');
+    if (!near) { recordStat(this.mod.id, 'tries'); playSound('wrong'); }
     this.updatePuzzle();
     // na een seconde terug naar de beginstelling, zodat je opnieuw kunt proberen
     const my = this.token;
@@ -742,7 +754,7 @@ export class Session extends BoardSession {
         extra = h('<div class="bestline"><span class="bl-moves">Zie je niet waarom?</span><button type="button" class="play-line">Bekijk op het bord</button></div>');
         $('button', extra).addEventListener('click', () => this.showWrong());
       }
-      this.cloud({ head: z.msg.ok === false ? 'Nog niet goed' : task.head, mood: z.msg.ok === false ? 'no' : z.msg.ok ? 'ok' : null, html: esc(z.msg.text), extra });
+      this.cloud({ head: z.msg.near ? 'Bijna goed' : z.msg.ok === false ? 'Nog niet goed' : task.head, mood: z.msg.near ? null : z.msg.ok === false ? 'no' : z.msg.ok ? 'ok' : null, icon: z.msg.near ? clsIcon('inaccuracy', 24) : '', html: esc(z.msg.text), extra });
     } else this.cloud(task);
     this.strip(p.fen, hist.map(x => x.san), null, hist.length - 1);
     const lead = p.lead?.ucis.length;

@@ -23,12 +23,12 @@ export function shareMoments(game, review, me) {
   const last = game.moves[n - 1];
   const score = m => {
     if (me && m.color !== me) return 0;
-    if (m.gold) return { sacrifice: 100, matename: 95, mate: 70, enpassant: 40 }[m.tag.key] || 80;
+    if (m.special) return { sacrifice: 100, matename: 95, mate: 70, enpassant: 40 }[m.tag.key] || 80;
     if (m.ply === n && last.san.includes('#')) return 75;
     return { brilliant: 90, great: 60, tricky: 45 }[m.cls] || 0;
   };
   return review.moves.map(m => ({ ply: m.ply, m, score: score(m) })).filter(x => x.score).sort((a, b) => b.score - a.score || b.ply - a.ply).slice(0, 4)
-    .map(({ ply, m }) => ({ ply, label: m.gold ? m.tag.label : ply === n && last.san.includes('#') ? 'Schaakmat' : CLS[m.cls].label, m }));
+    .map(({ ply, m }) => ({ ply, label: m.special ? m.tag.label : ply === n && last.san.includes('#') ? 'Schaakmat' : CLS[m.cls].label, m }));
 }
 
 // ---------- plaatjes laden ----------
@@ -90,7 +90,7 @@ export async function renderMoment({ game, review, a, ply, whole = false, orient
   const n = game.moves.length;
   const icons = new Map();
   const iconOf = async m => {
-    const key = `${m.cls}${m.gold ? 'g' : ''}`;
+    const key = `${m.cls}${m.special ? 'g' : ''}`;
     if (!icons.has(key)) icons.set(key, await load(svgUrl(clsIcon(m.cls, 96)))); // de gouden rand is css, die tekenen we zelf
     return icons.get(key);
   };
@@ -163,19 +163,19 @@ export async function renderMoment({ game, review, a, ply, whole = false, orient
         const w = wb + wp + r * 2 + 20;
         const left = col > 3;
         const px = left ? cx + r - w : cx - r;
-        const edge = m.gold ? goldRim(ctx, px, cy - r, w, r * 2) : CLS[m.cls].color;
+        const edge = m.special ? goldRim(ctx, px, cy - r, w, r * 2) : CLS[m.cls].color;
         pill(ctx, px, cy - r, w, r * 2, edge);
         pill(ctx, px + 2, cy - r + 2, w - 4, r * 2 - 4, '#1f1a10');
         const tx = left ? px + 14 : cx + r + 6;
         ctx.font = `700 18px ${FONT}`;
-        ctx.fillStyle = m.gold ? '#f6cf6c' : '#fff';
+        ctx.fillStyle = m.special ? '#f6cf6c' : '#fff';
         ctx.fillText(bold, tx, cy + 1);
         ctx.font = `500 18px ${FONT}`;
         ctx.fillStyle = '#dcd8d0';
         if (plain) ctx.fillText(` ${plain}`, tx + wb, cy + 1);
       }
-      if (m.gold) { ctx.beginPath(); ctx.arc(cx, cy, r + 2, 0, 7); ctx.fillStyle = goldRim(ctx, cx - r, cy - r, r * 2, r * 2); ctx.fill(); }
-      const ic = m.gold ? r - 1.5 : r;
+      if (m.special) { ctx.beginPath(); ctx.arc(cx, cy, r + 2, 0, 7); ctx.fillStyle = goldRim(ctx, cx - r, cy - r, r * 2, r * 2); ctx.fill(); }
+      const ic = m.special ? r - 1.5 : r;
       ctx.drawImage(await iconOf(m), cx - ic, cy - ic, ic * 2, ic * 2);
     }
     if (text) {
@@ -209,10 +209,10 @@ export async function renderMoment({ game, review, a, ply, whole = false, orient
   for (let i = from + 1; i <= to; i++) {
     const m = { ...game.moves[i - 1], ply: i };
     const rm = review.moves[i - 1];
-    const star = !whole ? i === ply : rm.gold;
+    const star = !whole ? i === ply : rm.special && (!a.playerColor || rm.color === a.playerColor);
     if (!whole) for (const k of [0.3, 0.62, 0.86]) frames.push([await draw(m.fenBefore, { slide: { m, k } }), 40]);
     const won = rm.tag ? wonText(rm.tag, true) : '';
-    const tag = star ? [rm.gold ? rm.tag.label : i === n && mate ? 'Schaakmat' : CLS[rm.cls].label, rm.gold ? won : ''] : null;
+    const tag = star ? [rm.special ? rm.tag.label : i === n && mate ? 'Schaakmat' : CLS[rm.cls].label, rm.special ? won : ''] : null;
     const show = star || (!whole && rm.special) ? tag : whole ? false : null;
     frames.push([await draw(m.fenAfter, { move: m, tag: show }), star ? 1900 : whole ? 420 : 750]);
     onProgress?.((i - from) / (to - from) * 0.6);
@@ -238,7 +238,7 @@ export function openShare(root, { game, review, a, orientation, ply = null }) {
   const best = shareMoments(game, review, a.playerColor);
   if (ply && !best.some(x => x.ply === ply)) best.unshift({ ply, label: 'Deze zet', m: review.moves[ply - 1] });
   const no = m => `${m.moveNo}${m.color === 'w' ? '.' : '...'} ${m.san}`;
-  const options = [...best.map(x => ({ key: x.ply, ply: x.ply, html: `${clsIcon(x.m.cls, 18, x.m.gold)}<span><b>${escRaw(x.label)}</b><small>${figHtml(no(x.m))}</small></span>`, name: `${x.label} ${no(x.m)}` })),
+  const options = [...best.map(x => ({ key: x.ply, ply: x.ply, html: `${clsIcon(x.m.cls, 18, x.m.special)}<span><b>${escRaw(x.label)}</b><small>${figHtml(no(x.m))}</small></span>`, name: `${x.label} ${no(x.m)}` })),
     { key: 'heel', whole: true, html: `${ICON.play}<span><b>Hele partij</b><small>${Math.ceil(game.moves.length / 2)} zetten</small></span>`, name: 'Hele partij' }];
   const body = h(`<div class="share"><div class="share-view" style="aspect-ratio:${W}/${H}"><div class="progress"><div></div></div></div><div class="share-pick">${options.map((o, i) => `<button type="button" data-i="${i}" title="${escRaw(sanWords(o.name))}">${o.html}</button>`).join('')}</div><div class="share-go"></div></div>`);
   const view = $('.share-view', body);

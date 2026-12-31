@@ -5,7 +5,7 @@ const GLYPH = {
   brilliant: '!!', great: '!', tricky: '!?', inaccuracy: '?!', mistake: '?', blunder: '??',
 };
 
-// gold = een gouden rand eromheen (een speciale zet van jou, lib/highlights.js); de soort zet blijft herkenbaar
+// gold = een gouden rand eromheen (een speciale zet, lib/highlights.js); de soort zet blijft herkenbaar
 export function clsIcon(cls, size = 20, gold = false) {
   const c = CLS[cls];
   if (!c) return '';

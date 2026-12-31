@@ -162,7 +162,7 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .move-tag.left { transform: translate(calc(-100% + var(--board, 480px) * .024), -40%); padding: 0 calc(var(--board, 480px) * .058 + .3em) 0 .9em; }
 .move-tag.left { animation-name: move-tag-left; }
 .move-tag b { color: #fff; font-weight: 700; }
-/* goud: jouw speciale zet. Alleen de rand van het teken en het labeltje, de kleur van de soort zet blijft staan */
+/* goud: een speciale zet. Alleen de rand van het teken en het labeltje, de kleur van de soort zet blijft staan */
 :root { --gold-rim: linear-gradient(115deg, #b97f1f, #ffe08a 28%, #fff6d2 42%, #eab63e 60%, #a86f16 82%, #f6d06a); }
 .cls-icon.gold { border-radius: 50%; background: conic-gradient(from 215deg, #fff3c4, #e2a932, #99671a, #f3cf6b, #fff8dc, #cf9526, #a2701b, #f7d97f, #fff3c4); }
 .gold-text { background: linear-gradient(180deg, #ffeeb5, #eab841); -webkit-background-clip: text; background-clip: text; color: transparent; }
