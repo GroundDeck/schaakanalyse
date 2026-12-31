@@ -11,6 +11,11 @@ export const BRUSHES = {
   alt: { key: 'alt', color: PREVIEW_BLUE, opacity: 0.9, lineWidth: 12 },
   bad: { key: 'bad', color: '#fa412d', opacity: 0.7, lineWidth: 10 },
   tactic: { key: 'tac', color: '#ffaa00', opacity: 0.8, lineWidth: 12 },
+  // zelf tekenen met de rechtermuisknop (met Shift, Alt of allebei een andere kleur): helder genoeg voor een bruin bord
+  green: { key: 'g', color: '#14a03a', opacity: 1, lineWidth: 11 },
+  red: { key: 'r', color: '#e3241c', opacity: 1, lineWidth: 11 },
+  blue: { key: 'b', color: '#1277ee', opacity: 1, lineWidth: 11 },
+  yellow: { key: 'y', color: '#ffb300', opacity: 1, lineWidth: 11 },
 };
 // Gekleurde velden bij de uitleg: rood = doel of gevaar, bruin = eigen stukken die samenwerken.
 export const markSquares = squares => new Map(squares.map(([sq, kind]) => [sq, `mark-${kind}`]));

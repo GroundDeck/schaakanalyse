@@ -236,6 +236,17 @@ cg-board {
 cg-board square.last-move { background-color: var(--lm, rgba(255, 255, 51, 0.45)); }
 cg-board square.mark-target { background-color: rgba(235, 97, 80, 0.72); }
 cg-board square.mark-own { background-color: rgba(178, 104, 60, 0.6); }
+/* cirkels en pijlen die je zelf tekent: standaard dun en half doorzichtig, op een bruin bord zag je ze amper */
+.cg-wrap .cg-shapes { opacity: .92; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px rgba(0, 0, 0, .6)); }
+.cg-wrap .cg-shapes circle { stroke-width: .11; }
+/* hint: het veld kleurt mee onder het stuk, de ring (js/arrows.js) komt er kort in beeld ploffen */
+cg-board square.mark-hint { background-color: rgba(30, 136, 255, 0.62); }
+.hint-ring { animation: hint-ring .45s cubic-bezier(.3, 1.5, .5, 1) both; }
+.hint-ring .edge { stroke: #14130f; }
+.hint-ring .light { stroke: #fff; }
+.hint-ring .ink { stroke: #1277ee; }
+@keyframes hint-ring { from { transform: scale(1.7); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .hint-ring { animation: none; } }
 cg-board square.move-dest { background: radial-gradient(rgba(0,0,0,.18) 19%, rgba(0,0,0,0) 20%); }
 cg-board square.oc.move-dest { background: radial-gradient(transparent 0%, transparent 79%, rgba(0,0,0,.18) 80%); }
 cg-board square.selected { background-color: rgba(255, 255, 51, 0.5); }

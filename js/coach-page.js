@@ -320,7 +320,7 @@ class CoachGame extends BoardSession {
     const items = [];
     if (this.hint) {
       const from = this.hint.uci.slice(0, 2);
-      items.push(this.hint.step > 1 ? { head: 'Hint', html: 'De groene pijl is de beste zet.' } : { head: 'Hint', html: `Kijk eens wat je kunt met je ${PIECE_NAME[this.chess.get(from)?.type]} op ${from} (geel).` });
+      items.push(this.hint.step > 1 ? { head: 'Hint', html: 'De groene pijl is de beste zet.' } : { head: 'Hint', html: `Kijk eens wat je kunt met je ${PIECE_NAME[this.chess.get(from)?.type]} op ${from} (blauw).` });
     }
     if (danger) items.push({ head: 'Let op!', mood: 'no', html: esc(danger.text) });
     if (wait) items.push({ head: `<span class="spin"></span> ${wait}`, html: '' });

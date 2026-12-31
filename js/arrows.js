@@ -2,7 +2,8 @@
 //  - een paardensprong wordt getekend als L (eerst de lange kant, dan de korte), niet schuin;
 //  - een pijl kan extra punten hebben onderweg (`heads`), bijv. bij een penning of x-ray: de pijl loopt door
 //    het eerste doel heen naar het stuk erachter, met op beide velden een punt.
-// attachArrows(cg) neemt de pijlen van cg.setAutoShapes over; cirkels e.d. blijven bij chessground.
+// attachArrows(cg) neemt de pijlen van cg.setAutoShapes over, en ook de hintcirkel ({ orig, brush: 'hint' }): een dikke blauwe
+// ring met een witte en donkere rand, zodat hij op elk bord en om elk stuk opvalt. Andere cirkels blijven bij chessground.
 // Een pijl = { orig, dest, brush, heads?: [veld, ...] }. De kleur komt uit de brushes van het bord.
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -77,11 +78,19 @@ export function arrowSvg(shape, color, orientation = 'white', opacity = 0.8) {
   return `<g opacity="${opacity}">${out}</g>`;
 }
 
+const isRing = s => s.brush === 'hint' && !s.dest;
+function ringSvg(sq, orientation) {
+  const [x, y] = center(sq, orientation).map(fmt);
+  const ring = (cls, w) => `<circle class="${cls}" cx="${x}" cy="${y}" r="0.42" fill="none" stroke-width="${w}"/>`;
+  return `<g class="hint-ring" style="transform-origin:${x}px ${y}px">${ring('edge', 0.17)}${ring('light', 0.14)}${ring('ink', 0.085)}</g>`;
+}
+
 export function attachArrows(cg) {
   const origSet = cg.setAutoShapes.bind(cg);
   const origConfig = cg.set.bind(cg);
   const origToggle = cg.toggleOrientation.bind(cg);
   let arrows = [];
+  let rings = [];
   const layer = () => {
     const container = cg.state.dom.elements.container;
     let svg = container.querySelector(':scope > svg.arrow-layer');
@@ -100,11 +109,12 @@ export function attachArrows(cg) {
     layer().innerHTML = arrows.map(s => {
       const b = brushes[s.brush] || {};
       return arrowSvg(s, s.color || b.color || '#ffaa00', o, s.opacity ?? b.opacity ?? 0.8);
-    }).join('');
+    }).join('') + rings.map(s => ringSvg(s.orig, o)).join('');
   };
   cg.setAutoShapes = shapes => {
     arrows = shapes.filter(s => s.dest && s.dest !== s.orig);
-    origSet(shapes.filter(s => !(s.dest && s.dest !== s.orig)));
+    rings = shapes.filter(isRing);
+    origSet(shapes.filter(s => !(s.dest && s.dest !== s.orig) && !isRing(s)));
     draw();
   };
   // na draaien van het bord (en na opnieuw opbouwen door chessground) de pijlen opnieuw tekenen
