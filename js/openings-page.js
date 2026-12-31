@@ -2,6 +2,7 @@
 // je openingen per familie en zetten in de opening die je vaker fout speelt.
 import { Chessground } from '../vendor/chessground.js';
 import { attachArrows } from './arrows.js';
+import { attachFx } from './board-fx.js';
 import { Chess } from '../vendor/chess.js';
 import * as store from './store.js';
 import { $, $$, h, esc as escRaw, figHtml as esc, waitPage, skeleton } from './util.js';
@@ -134,6 +135,7 @@ class OpeningsView {
       },
     });
     attachArrows(this.cg);
+    attachFx(this.cg);
   }
 
   // De stelling na de zetten in `path` (SAN). Ongeldige zetten worden afgekapt.
