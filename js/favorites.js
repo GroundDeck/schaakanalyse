@@ -1,6 +1,7 @@
 // Favoriete partijen. Een eigen database, los van de analyses: een partij hoeft niet geanalyseerd te zijn, en omdat de hele
 // partij erbij staat, blijft hij te openen als chess.com hem niet meer in de laatste maanden heeft staan.
 import { ICON } from './icons.js';
+import { h } from './util.js';
 
 let dbp = null;
 function db() {
@@ -22,7 +23,7 @@ async function run(mode, fn) {
   });
 }
 
-// Map id -> { id, at (wanneer gemarkeerd), delta (ratingverschil), game }; na de eerste keer lezen in het geheugen
+// Map id -> { id, at (wanneer gemarkeerd), delta (ratingverschil), note (eigen notitie), game }; na de eerste keer lezen in het geheugen
 let mem = null;
 export function favorites() {
   mem ||= run('readonly', s => s.getAll()).then(list => new Map(list.map(f => [f.id, f])))
@@ -38,19 +39,35 @@ function tell() { for (const cb of [...subs]) cb(); }
 export function onFavorites(cb) { subs.add(cb); return () => subs.delete(cb); }
 
 // Alleen de partij zelf bewaren, niet de analyse
+const NOTE_MAX = 600;
 const KEEP = ['id', 'source', 'url', 'endTime', 'date', 'timeControl', 'timeClass', 'rated', 'white', 'black', 'player', 'playerColor', 'opponent', 'outcome', 'how', 'howNl', 'pgn', 'plies'];
 const slim = g => Object.fromEntries(KEEP.filter(k => g[k] !== undefined).map(k => [k, g[k]]));
+
+const cleanNote = t => (typeof t === 'string' ? t.replace(/\r/g, '').trim().slice(0, NOTE_MAX) : '');
+const dropped = new Map(); // notities van partijen die je net uitzette: ster weer aan = notitie terug
 
 // Aan of uit; geeft terug of de partij nu een favoriet is
 export async function toggleFavorite(game, delta = null) {
   const map = await favorites();
   const on = !map.has(game.id);
-  const f = on ? { id: game.id, at: Date.now(), delta, game: slim(game) } : null;
+  const f = on ? { id: game.id, at: Date.now(), delta, game: slim(game), ...(dropped.get(game.id) ? { note: dropped.get(game.id) } : {}) } : null;
+  if (!on) dropped.set(game.id, map.get(game.id).note);
   await run('readwrite', s => (on ? s.put(f) : s.delete(game.id)));
   if (on) map.set(game.id, f); else map.delete(game.id);
   tabs?.postMessage('changed');
   tell();
   return on;
+}
+
+// Je eigen notitie bij een favoriet
+export async function setNote(id, text) {
+  const f = (await favorites()).get(id);
+  const note = cleanNote(text);
+  if (!f || (f.note || '') === note) return;
+  f.note = note;
+  await run('readwrite', s => s.put(f));
+  tabs?.postMessage('changed');
+  tell();
 }
 
 // Voor de back-up. Terugzetten vult aan: wat je hier al had, blijft staan.
@@ -61,6 +78,7 @@ export async function importFavorites(list) {
   for (const f of list) {
     if (typeof f?.id !== 'string' || !/^[\w-]+$/.test(f.id) || typeof f.game?.pgn !== 'string' || f.game.id !== f.id || map.has(f.id)) continue;
     const rec = { id: f.id, at: Number(f.at) || Date.now(), delta: Number.isFinite(f.delta) ? f.delta : null, game: slim(f.game) };
+    if (cleanNote(f.note)) rec.note = cleanNote(f.note);
     await run('readwrite', s => s.put(rec));
     map.set(rec.id, rec);
   }
@@ -73,4 +91,38 @@ export const starButton = (on, cls = '') => `<button type="button" class="fav ${
 export function setStar(btn, on) {
   btn.setAttribute('aria-pressed', on);
   btn.title = on ? 'Geen favoriet meer' : 'Markeer als favoriet';
+}
+
+// Het vakje met je notitie: alleen bij een favoriet. Tik erop om te typen; bewaren gaat vanzelf.
+export function noteBox(id) {
+  const el = h('<div class="fav-note" hidden></div>');
+  let editing = false;
+  const show = async () => {
+    if (editing) return;
+    const f = (await favorites()).get(id);
+    el.hidden = !f;
+    const b = h(`<button type="button" class="${f?.note ? 'has' : ''}" title="${f?.note ? 'Notitie wijzigen' : ''}">${ICON.note}<span></span></button>`);
+    b.lastChild.textContent = f?.note || 'Notitie toevoegen';
+    b.addEventListener('click', () => edit(f?.note || ''));
+    el.replaceChildren(b);
+  };
+  const edit = text => {
+    editing = true;
+    const t = h(`<textarea rows="2" maxlength="${NOTE_MAX}" aria-label="Notitie bij deze partij" placeholder="Bijvoorbeeld: mooie aanval op de koning"></textarea>`);
+    t.value = text;
+    const grow = () => { t.style.height = 'auto'; t.style.height = `${t.scrollHeight + 2}px`; };
+    let timer = 0;
+    t.addEventListener('input', () => { grow(); clearTimeout(timer); timer = setTimeout(() => setNote(id, t.value), 500); });
+    t.addEventListener('keydown', e => {
+      e.stopPropagation();
+      if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Escape') { e.preventDefault(); t.blur(); }
+    });
+    t.addEventListener('blur', async () => { clearTimeout(timer); await setNote(id, t.value); editing = false; show(); });
+    el.replaceChildren(t);
+    grow();
+    t.focus();
+  };
+  const off = onFavorites(() => { if (el.isConnected || !el.dataset.seen) show(); else off(); });
+  show().then(() => { el.dataset.seen = '1'; });
+  return el;
 }
