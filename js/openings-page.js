@@ -293,7 +293,7 @@ class OpeningsView {
         table.append(tr);
       }
       body.append(table);
-      body.append(h('<div class="muted small">Groen = gewonnen, grijs = remise, rood = verloren. Het icoon is de beoordeling die jouw zet meestal kreeg. Beweeg over een zet om hem op het bord te zien, klik om verder te gaan.</div>'));
+      body.append(h(`<div class="muted small">Groen = gewonnen, grijs = remise, rood = verloren. Het icoon is de beoordeling die jouw zet meestal kreeg. ${matchMedia('(hover: hover)').matches ? 'Wijs een zet aan om hem op het bord te zien, klik ' : 'Tik op een zet '}om verder te gaan.</div>`));
     }
     body.append(h(`<div class="op-best" id="op-best">${this.bestHtml()}</div>`));
 

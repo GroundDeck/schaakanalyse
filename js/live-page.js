@@ -123,7 +123,7 @@ class LiveView {
     $$('[data-nav]', this.root).forEach(b => b.addEventListener('click', () => this.nav(b.dataset.nav)));
     $('#pbody', this.root).addEventListener('click', e => { if (e.target.closest('.spoiler')) this.nav('best'); });
     this.cg = Chessground($('#board', this.root), {
-      addDimensionsCssVarsTo: $('#bholder', this.root), // zodat .overlay precies even groot is als het bord (css/app.css)
+      addDimensionsCssVarsTo: $('.board-wrap', this.root), // zodat .overlay en de balk precies even groot zijn als het bord (css/app.css)
       orientation: this.s.orientation,
       coordinates: true,
       ranksPosition: 'left',

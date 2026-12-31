@@ -127,7 +127,7 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 
 .board-wrap { display: flex; gap: var(--eval-gap); }
 .evalbar {
-  width: var(--eval-w); height: var(--board); position: relative; border-radius: 8px; overflow: hidden;
+  width: var(--eval-w); height: var(---cg-height, var(--board)); position: relative; border-radius: 8px; overflow: hidden;
   background: #46423b; flex: none;
 }
 .evalbar .fill { position: absolute; left: 0; right: 0; bottom: 0; background: var(--text); transition: height .35s ease; }
@@ -491,9 +491,9 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
 #dash { min-height: 72px; }
 @media (min-width: 1190px), (min-width: 620px) and (max-width: 900px) { #dash { min-height: 118px; } }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; }
-.f-search { flex: 1 1 200px; min-width: 0; display: flex; align-items: center; position: relative; }
+.f-search { flex: 1 1 150px; min-width: 0; display: flex; align-items: center; position: relative; }
 .f-search svg { position: absolute; left: 14px; width: 19px; height: 19px; color: var(--text-3); pointer-events: none; }
-.f-search input { width: 100%; min-height: 46px; padding-left: 42px; }
+.f-search input { width: 100%; min-height: 46px; padding-left: 42px; text-overflow: ellipsis; }
 .filters .f-btn { width: 46px; padding: 0; flex: none; font-size: 17px; background: none; box-shadow: inset 0 0 0 1px var(--line); }
 .f-btn:hover { background: var(--panel-2); }
 .f-btn.win { color: var(--green); }
@@ -596,7 +596,7 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
 .adv-speeds { display: flex; gap: 6px; flex-wrap: wrap; }
 .btn.btn-on { background: var(--green); color: var(--ink); }
 .adv-speeds .btn { display: inline-flex; align-items: center; gap: 6px; }
-.skill-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 12px; margin: 12px 0; }
+.skill-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px; margin: 12px 0; }
 .skill { background: var(--panel-2); border-radius: 8px; padding: 12px; }
 .skill-top { display: flex; align-items: center; gap: 10px; }
 .skill-top .no-grade { width: 30px; text-align: center; color: var(--text-3); }
@@ -962,7 +962,18 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
   .stat .v { font-size: 21px; }
   .bar { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 32px; gap: 8px; }
   .rec-main { flex-wrap: wrap; gap: 12px; }
-  .mod-grid { grid-template-columns: minmax(0, 1fr); }
+  /* telefoon: korte rijen (icoon, naam, voortgang), zodat je alle oefeningen snel ziet; de uitleg staat in de oefening zelf */
+  .mod-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 12px; }
+  .mod-card { padding: 11px 14px; gap: 7px; }
+  .mod-desc, .mod-why, .mod-card:not(.is-rec) .mod-prog:has(> [style="width:0%"]) { display: none; }
+  .mod-stat { padding-left: 56px; margin-top: -8px; }
+  .mod-prog { margin: 0 0 0 56px; height: 4px; }
+  .mod-prog + .mod-stat { margin-top: 0; }
+  .mod-prog:has(> [style="width:0%"]) + .mod-stat { margin-top: -8px; }
+  /* zo staat de nieuwste partij ook met deze melding erbij nog in beeld */
+  #pend .new-games { padding: 9px 9px 9px 14px; flex-wrap: nowrap; }
+  #pend .new-games > div { flex: 1 1 auto; min-width: 0; }
+  #pend .new-games .muted { display: none; }
 }
 /* aanraakscherm: invoervelden van minstens 16px, anders zoomt iOS in bij het tikken */
 @media (hover: none) and (pointer: coarse) {
@@ -1154,7 +1165,7 @@ html { scrollbar-gutter: stable; }
 .acc-table .pname small { display: block; color: var(--text-3); font-size: 11.5px; font-weight: 400; }
 #refresh.busy svg { animation: spin 1s linear infinite; }
 .set-sound { display: flex; align-items: center; gap: 8px; flex: none; }
-.set-sound select { width: 150px; }
+.set-sound select { width: 150px; max-width: none; }
 
 /* ---------- live bord: vaste indeling ---------- */
 .live .panel-nav [data-nav="menu"] { flex: 1.3; font-size: 13px; gap: 5px; }
@@ -1180,6 +1191,7 @@ cg-board square.cam-doubt { background-color: rgba(247, 192, 69, .55); box-shado
   .live .cam:not(.big) .cam-side { overflow-y: auto; }
   .live .panel-body { flex: none; width: 100%; max-width: 720px; overflow: visible; background: var(--panel); border-radius: var(--radius); }
   .live .panel-nav { width: 100%; max-width: 720px; border-radius: var(--radius) var(--radius) 0 0; }
+  .live:not(.has-cam) :is(.panel-body, .panel-nav) { max-width: none; } /* even breed als het bord */
   .live.has-cam .board-col { --board: min(calc(100cqw - var(--eval-w) - var(--eval-gap)), max(250px, calc(75svh - var(--nav-h) - 335px))); }
 }
 /* ---------- vensters en meldingen ---------- */
@@ -1307,4 +1319,6 @@ cg-board square.cam-doubt { background-color: rgba(247, 192, 69, .55); box-shado
 @media (max-width: 400px) {
   .s-small { flex-basis: 54px; font-size: 10.5px; }
   .s-step { flex-basis: 46px; }
+  .home-tools { gap: 6px; }
+  .home-tools .btn:not(.icon-btn) { padding: 0 11px; gap: 6px; }
 }

@@ -7,7 +7,7 @@ import { renderOpenings, cleanupOpenings } from './openings-page.js';
 import { renderHome } from './home-page.js';
 import { renderSettings } from './settings-page.js';
 import { PIECE_SYMBOLS } from './piece-icons.js';
-import { $, $$, h, esc, waitPage, skeleton } from './util.js';
+import { $, $$, h, esc, nl, waitPage, skeleton } from './util.js';
 import { CLS, TAG_LABEL } from '../lib/review.js';
 import { clsIcon, ICON } from './icons.js';
 import * as aa from './auto-analyse.js';
@@ -152,10 +152,10 @@ async function renderInsights() {
   root.innerHTML = `<h1>Inzichten</h1><div class="muted">Over ${n} geanalyseerde partijen${store.IS_EXTENSION ? ' (in deze browser)' : ''}.</div>
     <div class="card"><div class="stats-grid">
       <div class="stat"><div class="v">${wins} / ${draws} / ${losses}</div><div class="l">winst / remise / verlies</div></div>
-      <div class="stat"><div class="v">${avgAcc}%</div><div class="l">gemiddelde nauwkeurigheid ${info('accuracy')}</div></div>
-      <div class="stat"><div class="v" style="color:${CLS.blunder.color}">${(sum('blunder') / n).toFixed(1)}</div><div class="l">blunders per partij</div></div>
-      <div class="stat"><div class="v" style="color:${CLS.mistake.color}">${(sum('mistake') / n).toFixed(1)}</div><div class="l">fouten per partij</div></div>
-      <div class="stat"><div class="v" style="color:${CLS.miss.color}">${(sum('miss') / n).toFixed(1)}</div><div class="l">gemiste kansen per partij</div></div>
+      <div class="stat"><div class="v">${nl(avgAcc)}%</div><div class="l">gemiddelde nauwkeurigheid ${info('accuracy')}</div></div>
+      <div class="stat"><div class="v" style="color:${CLS.blunder.color}">${nl((sum('blunder') / n).toFixed(1))}</div><div class="l">blunders per partij</div></div>
+      <div class="stat"><div class="v" style="color:${CLS.mistake.color}">${nl((sum('mistake') / n).toFixed(1))}</div><div class="l">fouten per partij</div></div>
+      <div class="stat"><div class="v" style="color:${CLS.miss.color}">${nl((sum('miss') / n).toFixed(1))}</div><div class="l">gemiste kansen per partij</div></div>
       <div class="stat"><div class="v">${stalemates}</div><div class="l">partijen geëindigd in pat</div></div>
       <div class="stat"><div class="v">${timeouts}</div><div class="l">verloren op tijd</div></div>
       <div class="stat"><div class="v">${phase('opening')} / ${phase('middlegame')} / ${phase('endgame')}</div><div class="l">nauwkeurigheid opening / midden / eind</div></div>

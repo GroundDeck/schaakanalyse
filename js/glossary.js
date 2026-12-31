@@ -119,10 +119,11 @@ export function initInfo() {
     if (btn) { e.preventDefault(); e.stopPropagation(); popFor === btn ? hidePop() : showPop(btn); return; }
     if (pop && !e.target.closest('.info-pop')) hidePop();
   }, true);
-  document.addEventListener('mouseover', e => {
-    const btn = e.target.closest?.('.info-btn');
-    if (btn && matchMedia('(hover: hover)').matches) showPop(btn);
-  });
+  // Alleen als je er zelf heen beweegt: verschijnt er een knopje onder een stilstaande muis, dan springt er niets open
+  document.addEventListener('mousemove', e => {
+    const btn = (e.movementX || e.movementY) && e.target.closest?.('.info-btn');
+    if (btn && btn !== popFor && matchMedia('(hover: hover)').matches) showPop(btn);
+  }, { passive: true });
   window.addEventListener('hashchange', hidePop);
   window.addEventListener('keydown', e => { if (e.key === 'Escape') hidePop(); });
 }

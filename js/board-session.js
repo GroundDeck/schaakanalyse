@@ -71,7 +71,7 @@ export class BoardSession {
     });
     this.orientation = 'white';
     this.cg = Chessground($('#board', this.root), {
-      addDimensionsCssVarsTo: $('#bholder', this.root), // zodat .overlay precies even groot is als het bord (css/app.css)
+      addDimensionsCssVarsTo: $('.board-wrap', this.root), // zodat .overlay en de balk precies even groot zijn als het bord (css/app.css)
       orientation: 'white',
       coordinates: true,
       ranksPosition: 'left',
