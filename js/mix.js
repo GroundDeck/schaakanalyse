@@ -8,8 +8,8 @@ import { moduleById, gameMoments } from '../lib/training.js';
 import { GOAL, today, addDone, streak, week, nextExercise } from '../lib/daily.js';
 import { Session } from './training-session.js';
 import { PuzzleSession, puzzleData } from './puzzle-page.js';
-import { OpeningSession, openingProgress } from './opening-session.js';
-import { allCourses, countReplies, pickLine } from '../lib/opening-trainer.js';
+import { OpeningSession, openingProgress, myLines } from './opening-session.js';
+import { countReplies, pickLine } from '../lib/opening-trainer.js';
 
 const titleOf = id => ({ puzzels: 'Puzzels', opening: 'Je opening' })[id] || moduleById(id).title;
 
@@ -94,7 +94,8 @@ class Mix {
 // Welke openingslijn? color = met wit of met zwart, known = alleen lijnen die je al eens oefende (als die er zijn)
 function pickOpening(analyses, { color = null, known = false } = {}) {
   const prog = openingProgress();
-  const lines = allCourses().filter(c => !color || c.color === color).flatMap(c => c.lines);
+  const mine = myLines(color);
+  const lines = mine.length ? mine : myLines();
   const seen = known ? lines.filter(l => prog[l.id]) : [];
   return pickLine(seen.length ? seen : lines, prog, { counts: countReplies(analyses) });
 }
