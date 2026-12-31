@@ -3,6 +3,7 @@
 import { Chessground } from '../vendor/chessground.js';
 import { Chess } from '../vendor/chess.js';
 import { attachArrows } from './arrows.js';
+import { attachFx } from './board-fx.js';
 import { tacticArrows } from '../lib/tactics.js';
 import { buildGame, material, pvToSan, START_FEN } from '../lib/game.js';
 import { reviewGame, CLS, fenAt, fmtEval, lineEval, positionEval } from '../lib/review.js';
@@ -137,6 +138,7 @@ class LiveView {
       events: { change: () => { if (this.setup) this.renderPanel(); } },
     });
     attachArrows(this.cg);
+    attachFx(this.cg);
   }
 
   // ---------- partij ----------

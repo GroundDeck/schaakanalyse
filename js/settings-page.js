@@ -5,12 +5,15 @@ import { $, h, esc, pieceIcons } from './util.js';
 import { ICON } from './icons.js';
 import { info } from './glossary.js';
 import { applyTheme, boardOptions, pieceOptions } from './theme.js';
-import { miniBoardHtml } from './mini-board.js';
+import { Chessground } from '../vendor/chessground.js';
+import { attachFx } from './board-fx.js';
 import * as aa from './auto-analyse.js';
 
 const REPO = 'https://github.com/GroundDeck/schaakanalyse';
 const options = (list, cur) => list.map(([v, t]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${t}</option>`).join('');
-const EXAMPLE = 'r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4';
+// Voorbeeldbord: loper slaat f7 met schaak, dus wiebelen, een pad en een trillende koning in één zet
+const EXAMPLE = ['r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4', 'r1bqkb1r/pppp1Bpp/2n2n2/4p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 0 4'];
+const LIVELY = [['vol', 'Levendig'], ['rustig', 'Rustig'], ['uit', 'Uit']];
 
 export function renderSettings(app) {
   const set = store.setting;
@@ -24,9 +27,10 @@ export function renderSettings(app) {
       <div class="set-row"><label for="piece-set">Stukken</label><select id="piece-set">${pieceOptions(set('pieces'))}</select></div>
       <div class="set-row"><span><label for="notation">Zetten in tekst</label> ${info('notation')}</span><select id="notation">${options([['fig', 'Icoon'], ['both', 'Icoon en letter'], ['letters', 'Letter (Nf3)']], set('notation'))}</select></div>
       <div class="set-row"><span>Voorbeeld</span><b id="not-ex"></b></div>
+      <div class="set-row"><label for="lively">Bewegende stukken</label><span class="set-sound"><button type="button" class="btn icon-btn" id="lively-demo" aria-label="Laat zien" title="Laat zien">${ICON.play}</button><select id="lively">${options(LIVELY, set('lively'))}</select></span></div>
       <div class="set-row"><label for="sound">Geluid</label><input type="checkbox" class="switch" id="sound" ${set('sound') ? 'checked' : ''}></div>
       <div class="set-row"><label for="sound-set">Klank van de stukken</label><span class="set-sound"><button type="button" class="btn icon-btn" id="sound-demo" aria-label="Laat horen" title="Laat horen">${ICON.play}</button><select id="sound-set">${options(SOUND_SETS.map(s => [s.id, s.label]), set('soundSet'))}</select></span></div>
-    </div><div class="mini" aria-hidden="true">${miniBoardHtml(EXAMPLE, { lastMove: ['f1', 'c4'] })}</div></div></div>
+    </div><div class="mini" aria-hidden="true"><div class="cg-wrap" id="set-board"></div></div></div></div>
     <div class="card"><h2>Analyse</h2>
       <div class="set-row"><span><label for="depth">Analysediepte</label> ${info('depth')}</span><select id="depth">${options([[12, '12 (snel)'], [14, '14 (aanbevolen)'], [16, '16'], [18, '18 (traag)']], set('depth'))}</select></div>
       <div class="set-row"><span><label for="auto">Nieuwe partijen automatisch analyseren</label> ${info('auto')}</span><input type="checkbox" class="switch" id="auto" ${set('autoAnalyse') ? 'checked' : ''}></div>
@@ -44,6 +48,18 @@ export function renderSettings(app) {
   on('#board-theme', el => { store.setSetting('board', el.value); applyTheme(); });
   on('#piece-set', el => { store.setSetting('pieces', el.value); applyTheme(); });
   on('#notation', el => { store.setSetting('notation', el.value); example(); });
+  const cg = attachFx(Chessground($('#set-board', app), { fen: EXAMPLE[0], lastMove: ['f1', 'c4'], viewOnly: true, coordinates: false, animation: { enabled: true } }));
+  let demoT;
+  const demo = () => {
+    clearTimeout(demoT);
+    $('#set-board', app).parentElement.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    cg.set({ animation: { enabled: false } });
+    cg.set({ fen: EXAMPLE[0], lastMove: ['f1', 'c4'], check: false });
+    cg.set({ animation: { enabled: true } });
+    demoT = setTimeout(() => cg.set({ fen: EXAMPLE[1], lastMove: ['c4', 'f7'], check: 'black' }), 350);
+  };
+  on('#lively', el => { store.setSetting('lively', el.value); demo(); });
+  $('#lively-demo', app).addEventListener('click', demo);
   on('#sound', el => store.setSetting('sound', el.checked));
   on('#sound-set', el => { store.setSetting('soundSet', el.value); demoSound(); });
   $('#sound-demo', app).addEventListener('click', () => demoSound());

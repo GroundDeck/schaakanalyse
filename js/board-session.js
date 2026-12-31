@@ -7,6 +7,7 @@
 import { Chessground } from '../vendor/chessground.js';
 import { Chess } from '../vendor/chess.js';
 import { attachArrows } from './arrows.js';
+import { attachFx } from './board-fx.js';
 import * as store from './store.js';
 import { $, h, esc as escRaw, figHtml as esc } from './util.js';
 import { ICON, clsIcon } from './icons.js';
@@ -89,6 +90,7 @@ export class BoardSession {
       },
     });
     attachArrows(this.cg);
+    attachFx(this.cg);
   }
 
   flip() {

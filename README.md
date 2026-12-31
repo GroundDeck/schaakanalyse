@@ -24,6 +24,7 @@ Analyse van je **afgelopen** chess.com-partijen, zoals Game Review, maar gratis 
 - **Speel met de coach:** een partij tegen de computer met uitleg bij elke zet. Gaat het mis, dan houdt de coach je tegen, laat hij zien waarom en kun je je zet terugnemen.
 - **Zo dicht mogelijk bij chess.com:** dezelfde soorten zetten (ook **Lastig** ⁉), en net als bij chess.com hangt de beoordeling af van je rating: voor beginners zijn Geweldig en Briljant ruimer, en een Blunder telt alleen als je materiaal verliest of mat toestaat.
 - **Bord zoals je gewend bent:** kies je bordkleur (groen, bruin, blauw …) en stukken (standaard onze eigen set *Helder*). Paardenpijlen lopen als een L, oranje pijlen laten tactiek zien (vork, aftrekschaak, penning), en Briljante/Geweldige/Lastige zetten krijgen een korte animatie. Met **Overzicht** (of de toets O) ga je terug naar de belangrijke momenten.
+- **Levendige stukken:** een stuk wiebelt als het iets slaat, een lange zet laat kort zijn pad zien, bij schaak licht de lijn naar de koning op en bij mat valt hij om. Te druk? Kies bij Instellingen *Rustig* of *Uit*.
 - Echte houtgeluiden bij zetten, met keuze uit drie klanken.
 
 **Waar draait de engine?** In je eigen browser, op je eigen computer (WebAssembly in Web Workers). GitHub levert alleen de bestanden; er gaat geen partij of zet naar een server. Hoe sneller je computer, hoe sneller de analyse.

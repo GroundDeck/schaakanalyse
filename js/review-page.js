@@ -2,6 +2,7 @@
 // + spelen tegen de computer vanaf elke stelling.
 import { Chessground } from '../vendor/chessground.js';
 import { attachArrows } from './arrows.js';
+import { attachFx } from './board-fx.js';
 import { tacticArrows } from '../lib/tactics.js';
 import { gameTakeaways } from '../lib/game-summary.js';
 import { Chess } from '../vendor/chess.js';
@@ -306,6 +307,7 @@ class ReviewView {
       },
     });
     attachArrows(this.cg);
+    attachFx(this.cg);
   }
 
   // ---------- navigatie ----------
