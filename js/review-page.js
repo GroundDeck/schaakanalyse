@@ -4,7 +4,7 @@ import { Chessground } from '../vendor/chessground.js';
 import { attachArrows } from './arrows.js';
 import { attachFx } from './board-fx.js';
 import { tacticArrows } from '../lib/tactics.js';
-import { highlightAt, wonText } from '../lib/highlights.js';
+import { markSpecial, wonText, mateName } from '../lib/highlights.js';
 import { gameTakeaways } from '../lib/game-summary.js';
 import { Chess } from '../vendor/chess.js';
 import { parseGame, material, PIECE_NAME, pvToSan, formatLine } from '../lib/game.js';
@@ -19,7 +19,7 @@ import { gameMoments } from '../lib/training.js';
 import { gameRating, skillGrades, baseline, SKILLS, SKILL_NL } from '../lib/skills.js';
 import { info } from './glossary.js';
 import { BOT_LEVELS, levelById, levelForRating, pickBotMove } from '../lib/bot.js';
-import { clsIcon, CLS_HELP, ICON, resultIcon } from './icons.js';
+import { clsIcon, goldIcon, CLS_HELP, ICON, resultIcon } from './icons.js';
 import { $, $$, h, esc as escRaw, nl, fmtClock, evalWords, evClass, figHtml as esc, sanWords, matDiff, rateDiff } from './util.js';
 import * as store from './store.js';
 import { favorites, toggleFavorite, starButton, setStar } from './favorites.js';
@@ -158,6 +158,7 @@ class ReviewView {
     this.practice = !!extra.practice;
     this.game = parseGame(analysis.pgn);
     this.review = reviewGame(this.game, analysis.positions, reviewOptions(analysis, this.game, { openings }));
+    markSpecial(this.game, this.review, analysis.positions, analysis.playerColor);
     this.n = this.game.moves.length;
     this.ply = 0;
     this.mode = 'summary';
@@ -516,29 +517,27 @@ class ReviewView {
       Object.assign(label.style, { left: `${(col >= 6 ? col : col + 1) * 12.5}%`, top: `${row * 12.5}%`, color: CLS[m.cls].color, animationDelay: delay });
       ov.append(sqEl, label);
     }
-    const b = this.badge(m.cls, m.to);
+    const b = this.badge(m.cls, m.to, m.gold);
     if (elapsed < CELEBRATE_MS) { b.classList.add('pop'); b.style.animationDelay = `${-Math.round(elapsed)}ms`; }
     this.drawTag(ov, m);
     ov.append(b);
   }
 
   // Bij een vork, penning of iets anders dat echt materiaal wint: het icoontje klapt even uit tot een labeltje met de naam
+  tagWon(m) {
+    const won = wonText(m.tag, m.color === this.a.playerColor || !this.a.playerColor);
+    return won ? ` ${won}` : '';
+  }
   drawTag(ov, m) {
     if (this.mode !== 'review' || this.tag?.ply !== this.ply || !store.setting('moveTags')) return;
-    const at = performance.now() - this.tag.t0;
+    // eerst "Briljant!", daarna klapt het teken uit met de naam (voor nul = nog even wachten)
+    const at = performance.now() - this.tag.t0 - (this.celebrate?.ply === this.ply ? CELEBRATE_MS - 200 : 0);
     if (at > TAG_MS) return;
-    this.tagCache ||= new Map();
-    if (!this.tagCache.has(this.ply)) {
-      let found = null;
-      try { found = highlightAt(this.game, this.review, this.a.positions, this.ply); } catch (e) { console.warn('labeltje', e); }
-      this.tagCache.set(this.ply, found);
-    }
-    const t = this.tagCache.get(this.ply);
-    if (!t) return;
+    const t = m.tag;
+    if (!t || t.key === 'matename') return; // de naam van het mat staat op het bordje van de uitslag
     const { col, row } = this.sqPos(m.to);
     const mine = m.color === this.a.playerColor || !this.a.playerColor;
-    const won = wonText(t, mine);
-    const el = h(`<div class="move-tag ${col > 3 ? 'left' : ''}"><span><b>${(!mine && t.theirs) || t.label}</b>${won ? ` ${won}` : ''}</span></div>`);
+    const el = h(`<div class="move-tag ${col > 3 ? 'left' : ''} ${m.gold ? 'gold' : ''}"><span><b>${(!mine && t.theirs) || t.label}</b>${this.tagWon(m)}</span></div>`);
     Object.assign(el.style, { left: `${(col + 1) * 12.5}%`, top: `${row * 12.5}%`, animationDelay: `${-Math.round(at)}ms` });
     el.style.setProperty('--cls', CLS[m.cls].color);
     el.firstChild.style.animationDelay = el.style.animationDelay;
@@ -564,14 +563,20 @@ class ReviewView {
   // Koppen van het bordje aan het einde: eerst wat het voor jou betekent, dan hoe het kwam
   endTexts(end) {
     const mine = this.play ? this.play.userColor : this.explore ? null : this.a.playerColor;
-    if (!end.winner || !mine) return { tone: end.winner ? 'win' : 'draw', head: end.title, sub: this.endSub(end) };
+    const name = end.kind === 'mate' ? this.mateName() : null;
+    if (!end.winner || !mine) return { tone: end.winner ? 'win' : 'draw', head: name ? `${name}!` : end.title, sub: this.endSub(end) };
     const won = end.winner === mine;
     const opp = this.play ? 'de computer' : (mine === 'w' ? this.a.black : this.a.white)?.name || 'je tegenstander';
     const sub = {
-      mate: 'Schaakmat', resigned: won ? `${opp} gaf op` : 'Je gaf op', timeout: won ? `De tijd van ${opp} was op` : 'Je tijd was op',
+      mate: name || 'Schaakmat', resigned: won ? `${opp} gaf op` : 'Je gaf op', timeout: won ? `De tijd van ${opp} was op` : 'Je tijd was op',
       abandoned: won ? `${opp} ging weg` : 'Je verliet de partij',
     }[end.how] || '';
     return { tone: won ? 'win' : 'loss', head: won ? 'Gewonnen!' : 'Verloren', sub };
+  }
+  // Heeft het mat een eigen naam? Van de partij zelf, of van wat je hier op het bord speelde.
+  mateName() {
+    const own = (this.play || this.explore)?.chess.history({ verbose: true });
+    return own ? mateName(own.at(-1), 99) : mateName(this.game.moves.at(-1), this.n);
   }
   // Net aangekomen op de laatste zet: wie snel doorklikt mag de uitslag niet per ongeluk overslaan
   endBusy() { return this.endT0 !== null && performance.now() < this.endT0 + END_HOLD_MS; }
@@ -619,7 +624,7 @@ class ReviewView {
   }
 
   sqPos(sq) { return squarePos(sq, this.orientation); }
-  badge(cls, sq) { return clsBadge(cls, sq, this.orientation); }
+  badge(cls, sq, gold) { return clsBadge(cls, sq, this.orientation, gold); }
   setEvalBar(ev) { paintEvalBar($('#evalbar', this.root), ev, this.orientation); }
 
   currentEval() {
@@ -840,7 +845,7 @@ class ReviewView {
     const el = $('#strip', this.root);
     this.review.moves.forEach((m, i) => {
       if (m.color === 'w' || i === 0) el.append(h(`<span class="no">${m.moveNo}${m.color === 'w' ? '.' : '...'}</span>`));
-      const b = h(`<button class="mv" data-ply="${m.ply}" title="${escRaw(`${sanWords(m.san)} (${CLS[m.cls].label})`)}">${clsIcon(m.cls, 17)}<span>${esc(m.san)}</span></button>`);
+      const b = h(`<button class="mv" data-ply="${m.ply}" title="${escRaw(`${sanWords(m.san)} (${CLS[m.cls].label})`)}">${clsIcon(m.cls, 17, m.gold)}<span>${esc(m.san)}</span></button>`);
       b.addEventListener('click', () => this.goTo(m.ply));
       el.append(b);
     });
@@ -1067,11 +1072,14 @@ class ReviewView {
       const b = sb.counts[k] || 0;
       return `<tr class="cls-row ${a + b === 0 ? 'zero' : 'can-open'}" ${a + b ? `data-cls="${k}"` : ''} title="${escRaw(CLS_HELP[k])}"><td class="label" style="color:${CLS[k].color}">${a + b ? `<button type="button" aria-expanded="false">${CLS[k].label}${ICON.back}</button>` : CLS[k].label}</td><td class="cnt" style="color:${a ? CLS[k].color : ''}">${a}</td><td class="ic">${clsIcon(k, 22)}</td><td class="cnt" style="color:${b ? CLS[k].color : ''}">${b}</td></tr>`;
     }).join('');
+    // speciale zetten (vork, offer, gevangen stuk …) tellen ook gewoon mee bij hun eigen soort
+    const [ga, gb] = ['w', 'b'].map(c => r.moves.filter(m => m.color === c && m.special).length);
+    const gold = ga + gb ? `<tr class="cls-row can-open gold-row" data-cls="gold" title="Een zet met een naam, zoals een vork, een offer of een gevangen stuk, die ook echt werkt"><td class="label"><button type="button" aria-expanded="false"><span class="gold-text">Speciaal</span>${ICON.back}</button></td><td class="cnt">${ga}</td><td class="ic">${goldIcon(22)}</td><td class="cnt">${gb}</td></tr>` : '';
     const table = h(`<table class="acc-table">
       <tr><td class="label">Spelers</td>${['w', 'b'].map(c => `<td class="pname">${c === this.a.playerColor ? '<span class="you-tag">jij</span>' : this.playerName(c)}<small>${c === 'w' ? 'wit' : 'zwart'}</small></td>`).join('<td></td>')}</tr>
       <tr><td class="label">Nauwkeurigheid ${info('accuracy')}</td><td><span class="acc-box w">${nl(sw.accuracy ?? '–')}</span></td><td></td><td><span class="acc-box b">${nl(sb.accuracy ?? '–')}</span></td></tr>
       <tr><td colspan="4"><div class="sep"></div></td></tr>
-      ${rows}
+      ${gold}${rows}
       <tr><td colspan="4"><div class="sep"></div></td></tr>
       <tr><td class="label">Partijrating ${info('gamerating')}</td><td><span class="acc-box w" data-gr="w"></span></td><td></td><td><span class="acc-box b" data-gr="b"></span></td></tr>
       <tr><td colspan="4"><div class="sep"></div></td></tr>
@@ -1091,7 +1099,7 @@ class ReviewView {
     if (off) body.append(h(`<a class="off-line" href="#/openingen/trainer/${off.line}">Zet ${Math.ceil(off.ply / 2)}: jij speelde <b>${esc(off.san)}</b>, in de trainer is het <b>${esc(off.want)}</b>. <span>Oefen dit</span></a>`));
     // belangrijke momenten
     const pc = this.a.playerColor;
-    const key = r.moves.filter(m => (!pc || m.color === pc) && ['blunder', 'mistake', 'miss', ...SPECIAL].includes(m.cls));
+    const key = r.moves.filter(m => (!pc || m.color === pc) && ((m.gold && m.tag.key !== 'enpassant') || ['blunder', 'mistake', 'miss', ...SPECIAL].includes(m.cls)));
     if (key.length) {
       body.append(h(`<div class="section-title">Belangrijke momenten <span class="hint">${pc ? 'van jou' : ''} – klik om erheen te gaan</span>${this.canPractise() ? `<a class="btn btn-small" href="#/training/potje/${encodeURIComponent(this.a.id)}/partij">${ICON.target} Oefen</a>` : ''}</div>`));
       const list = h('<div class="moments"></div>');
@@ -1109,7 +1117,7 @@ class ReviewView {
   canPractise() { return !this.practice && (this.nMoments ??= gameMoments(this.a).length) > 0; }
 
   momentRow(m) {
-    const b = h(`<button class="moment">${clsIcon(m.cls, 20)}<span class="mv">${esc(this.moveLabel(m))}</span><span class="txt">${this.linkify(m.brief, m.ply)}</span></button>`);
+    const b = h(`<button class="moment">${clsIcon(m.cls, 20, m.gold)}<span class="mv">${esc(this.moveLabel(m))}</span><span class="txt">${m.special ? `<b class="${m.gold ? 'gold-text' : ''}">${esc(m.tag.label)}${this.tagWon(m)}.</b> ` : ''}${this.linkify(m.brief, m.ply)}</span></button>`);
     b.addEventListener('click', () => { this.mode = 'review'; this.goTo(m.ply); });
     return b;
   }
@@ -1134,7 +1142,7 @@ class ReviewView {
     const list = $('.moments', out);
     const me = this.a.playerColor;
     for (const c of me === 'b' ? ['b', 'w'] : ['w', 'b']) {
-      const moves = this.review.moves.filter(m => m.color === c && m.cls === cls);
+      const moves = this.review.moves.filter(m => m.color === c && (cls === 'gold' ? m.special : m.cls === cls));
       if (!moves.length) continue;
       list.append(h(`<div class="who"><span class="colordot ${c}"></span>${c === me ? 'Jij' : this.playerName(c)} <span class="muted">${moves.length}×</span></div>`), ...moves.map(m => this.momentRow(m)));
     }
@@ -1182,7 +1190,7 @@ class ReviewView {
   }
 
   legend() {
-    return h(`<details class="help"><summary>Wat betekenen de symbolen en getallen?</summary><div class="legend" style="margin-top:8px">${CLS_ORDER.map(k => `${clsIcon(k, 20)}<div><b style="color:${CLS[k].color}">${CLS[k].label}</b>: ${esc(CLS_HELP[k])}</div>`).join('')}</div>
+    return h(`<details class="help"><summary>Wat betekenen de symbolen en getallen?</summary><div class="legend" style="margin-top:8px">${CLS_ORDER.map(k => `${clsIcon(k, 20)}<div><b style="color:${CLS[k].color}">${CLS[k].label}</b>: ${esc(CLS_HELP[k])}</div>`).join('')}${goldIcon(20)}<div><b class="gold-text">Speciaal</b>: een zet van jou met een naam, zoals een vork, een offer of een gevangen stuk, die ook echt werkt. Het teken houdt zijn eigen kleur en krijgt een gouden rand.</div></div>
       <p class="muted" style="font-size:12px">De getallen (+1,0 / −0,5) zeggen wie beter staat: + is goed voor wit, − goed voor zwart, in "pionnen" (+1 = ongeveer één pion voor). M3 = mat in 3. ${info('eval')} Meer uitleg: <a href="#/uitleg">Uitleg</a>.</p></details>`);
   }
 
@@ -1257,7 +1265,7 @@ class ReviewView {
       const retryLine = this.phone && hide && BAD.includes(m.cls) ? '<div class="bestline one"><span class="bl-moves">Zie jij een betere zet?</span><button type="button" class="play-line" data-retry>Probeer opnieuw</button></div>' : '';
       const end = this.endHere();
       const endLine = end ? `<div class="end-line"><b>${esc(end.title)}</b> ${escRaw(this.endSub(end))}</div>` : '';
-      const coach = this.coach(`${endLine}<div class="head">${clsIcon(m.cls, 24)}<span class="ttl" title="${escRaw(sanWords(m.san))}">${esc(this.moveLabel(m))} ${VERB[m.cls]}</span><span class="ev ${evClass(ev)}" title="${escRaw(evalWords(ev))}">${esc(fmtEval(ev))}</span>${info('eval')}</div>
+      const coach = this.coach(`${endLine}<div class="head">${clsIcon(m.cls, 24, m.gold)}<span class="ttl" title="${escRaw(sanWords(m.san))}">${esc(this.moveLabel(m))} ${VERB[m.cls]}</span><span class="ev ${evClass(ev)}" title="${escRaw(evalWords(ev))}">${esc(fmtEval(ev))}</span>${info('eval')}</div>
         <div class="txt">${text}${this.phone && showLine ? why : ''}</div>${best}${next}${retryLine}`);
       $('[data-retry]', coach)?.addEventListener('click', () => this.startRetry());
       $$('[data-follow]', coach).forEach(b => b.addEventListener('click', () => { const { ucis } = follow[b.dataset.follow]; this.startExplore(after, ucis[0], ucis); }));
@@ -1395,7 +1403,7 @@ class ReviewView {
     if (ms[0]?.color === 'b') { el.append(h(`<div class="no">${ms[0].moveNo}.</div>`), h('<div class="mv"></div>')); }
     for (const m of ms) {
       if (m.color === 'w') el.append(h(`<div class="no">${m.moveNo}.</div>`));
-      const cell = h(`<div class="mv ${m.ply === this.ply && !this.explore ? 'cur' : ''}" title="${escRaw(`${m.moveNo}${m.color === 'w' ? '.' : '...'} ${sanWords(m.san)} (${CLS[m.cls]?.label || ''})`)}">${clsIcon(m.cls, 18)}<span>${esc(m.san)}</span></div>`);
+      const cell = h(`<div class="mv ${m.ply === this.ply && !this.explore ? 'cur' : ''}" title="${escRaw(`${m.moveNo}${m.color === 'w' ? '.' : '...'} ${sanWords(m.san)} (${CLS[m.cls]?.label || ''})`)}">${clsIcon(m.cls, 18, m.gold)}<span>${esc(m.san)}</span></div>`);
       cell.addEventListener('click', () => { if (this.mode === 'summary') this.mode = 'review'; this.goTo(m.ply); });
       el.append(cell);
     }

@@ -5,7 +5,8 @@ const GLYPH = {
   brilliant: '!!', great: '!', tricky: '!?', inaccuracy: '?!', mistake: '?', blunder: '??',
 };
 
-export function clsIcon(cls, size = 20) {
+// gold = een gouden rand eromheen (een speciale zet van jou, lib/highlights.js); de soort zet blijft herkenbaar
+export function clsIcon(cls, size = 20, gold = false) {
   const c = CLS[cls];
   if (!c) return '';
   let inner;
@@ -25,7 +26,7 @@ export function clsIcon(cls, size = 20) {
   } else if (cls === 'miss') {
     inner = '<path fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" d="M34 34l32 32M66 34L34 66"/>';
   }
-  return `<svg class="cls-icon" width="${size}" height="${size}" viewBox="0 0 100 100" aria-label="${c.label}"><circle cx="50" cy="50" r="48" fill="${c.color}"/>${inner}</svg>`;
+  return `<svg class="cls-icon${gold ? ' gold' : ''}" width="${size}" height="${size}" viewBox="${gold ? '-11 -11 122 122' : '0 0 100 100'}" aria-label="${c.label}"><circle cx="50" cy="50" r="48" fill="${c.color}"/>${inner}</svg>`;
 }
 
 export const CLS_HELP = {
@@ -42,6 +43,9 @@ export const CLS_HELP = {
   miss: 'Je tegenstander gaf je een kans (bv. een gratis stuk) en die heb je niet gepakt.',
   blunder: 'Een grote fout waardoor je materiaal verliest of mat toestaat.',
 };
+
+// Het teken voor speciale zetten bij elkaar: een gouden munt met een ster
+export const goldIcon = (size = 20) => `<svg class="cls-icon gold" width="${size}" height="${size}" viewBox="-11 -11 122 122" aria-label="Speciale zet"><circle cx="50" cy="50" r="48" fill="#3a2a0c"/><path fill="#ffd971" d="M50 12c4 24 14 34 38 38-24 4-34 14-38 38-4-24-14-34-38-38 24-4 34-14 38-38z"/></svg>`;
 
 // Lijniconen voor knoppen en menu; de gevulde (kroon, vlag, ster) staan er los bij.
 const line = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
