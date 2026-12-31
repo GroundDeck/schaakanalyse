@@ -10,6 +10,7 @@ import { graphSvg } from './board-ui.js';
 import { miniBoardHtml, endPosition, lazyMiniBoards } from './mini-board.js';
 import { paintDashboard } from './dashboard.js';
 import * as aa from './auto-analyse.js';
+import { favorites, toggleFavorite, onFavorites, starButton, setStar } from './favorites.js';
 
 const WIDE = matchMedia('(min-width: 901px)'); // gelijk aan .games-page in css/app.css: vanaf hier staat het voorbeeld ernaast
 const KEY_MOMENTS = ['blunder', 'mistake', 'miss', ...SPECIAL];
@@ -19,7 +20,7 @@ let homeLoadedAt = 0;
 let fromGame = 0; // scrollstand van de lijst toen je een partij opende: bij terugkomst sta je weer daar
 let selected = null; // id van de partij in het voorbeeld (blijft staan als je terugkomt)
 // zoeken en filters (blijven staan als de lijst opnieuw getekend wordt)
-const NO_FILTER = { q: '', result: '', speed: '', color: '', moves: '' };
+const NO_FILTER = { fav: false, q: '', result: '', speed: '', color: '', moves: '' };
 let filters = { ...NO_FILTER };
 let moreFilters = false;
 const RESULTS = [['win', 'Alleen gewonnen partijen'], ['loss', 'Alleen verloren partijen'], ['draw', 'Alleen remises']];
@@ -71,11 +72,14 @@ export async function renderHome(app) {
   // Eerst de eigen kopie van de vorige keer tonen (meteen), en ondertussen bij chess.com verversen.
   const freshP = store.recentGames(user, monthsShown, 0, 45000, true);
   freshP.catch(() => {});
+  let favs = new Map(); // id -> favoriet
+  const favP = favorites();
   const doneP = store.allAnalyses().then(list => new Map(list.map(a => [a.id, a])));
   let done = new Map();
   let ready = false; // zijn de analyses gelezen? Bij heel veel partijen verschijnt de lijst er alvast zonder
   const [kept] = await Promise.all([
     store.cachedRecentGames(user, monthsShown).catch(() => null),
+    favP.then(m => { favs = m; }),
     Promise.race([doneP.then(m => { done = m; ready = true; }), new Promise(r => setTimeout(r, 400))]),
   ]);
   if (!current()) return; // intussen al naar een andere pagina
@@ -118,7 +122,17 @@ export async function renderHome(app) {
   let changes = ratingChanges(games); // ratingverschil per partij; de oudste van elk tempo vult loadRatings aan
   games = withAnalysed(games);
 
-  const byId = id => games.find(g => g.id === id);
+  // Met het favorietenfilter aan zie je ze allemaal, ook uit maanden die (nog) niet geladen zijn
+  const favSeen = new Map(); // ook wat je net uitzette: die partij staat er nog
+  const pool = () => {
+    for (const [id, f] of favs) favSeen.set(id, f);
+    if (!filters.fav) return games;
+    const have = new Set(games.map(g => g.id));
+    const older = [...favs.values()].filter(f => !have.has(f.id) && (f.game.source === 'pgn' || f.game.player === user.toLowerCase())).map(f => f.game);
+    return older.length ? [...games, ...older].sort((a, b) => b.endTime - a.endTime) : games;
+  };
+  const byId = id => games.find(g => g.id === id) || favSeen.get(id)?.game;
+  const deltaOf = g => changes.get(g.id) ?? favSeen.get(g.id)?.delta ?? null;
   const urlOf = (g, ply = null) => `#/game/${g.id}?u=${encodeURIComponent(user)}${ply ? `&ply=${ply}` : ''}`;
   const accOf = (g, pc) => {
     const a = done.get(g.id);
@@ -146,7 +160,7 @@ export async function renderHome(app) {
   };
   const myRating = g => (g.playerColor === 'w' ? g.white : g.playerColor === 'b' ? g.black : null)?.rating;
   // je nieuwe rating na deze partij, met het verschil
-  const rateHtml = g => (g.rated && myRating(g) ? `Rating <b>${esc(myRating(g))}</b> ${rateDiff(changes.get(g.id))}` : '');
+  const rateHtml = g => (g.rated && myRating(g) ? `Rating <b>${esc(myRating(g))}</b> ${rateDiff(deltaOf(g))}` : '');
   const youHad = c => (c ? `<span class="you-had ${c}" title="Jouw kleur">${c === 'w' ? 'wit' : 'zwart'}</span>` : '');
   const cardHtml = (g, s) => {
     const opp = opponentOf(g);
@@ -159,7 +173,7 @@ export async function renderHome(app) {
         <span class="g-line">${youHad(g.playerColor)}${dayOf(g.date)}</span>
         <span class="g-line g-rate">${rateHtml(g)}</span>
       </div>
-      <div class="g-st">${status(g, s)}</div></div>`;
+      <div class="g-st">${status(g, s)}</div>${starButton(favs.has(g.id))}</div>`;
   };
 
   // ---------- balk: nog te analyseren / bezig ----------
@@ -198,7 +212,7 @@ export async function renderHome(app) {
       <div class="s-head">
         <div class="mini">${miniBoardHtml(end.fen, { orientation: pc === 'b' ? 'black' : 'white', lastMove: end.lastMove })}</div>
         <div class="s-text">
-          <div class="s-title">${resultIcon(g.outcome)}<h2>${TITLE[g.outcome] || 'Partij tegen'} ${esc(opponentOf(g).name)}</h2></div>
+          <div class="s-title">${resultIcon(g.outcome)}<h2>${TITLE[g.outcome] || 'Partij tegen'} ${esc(opponentOf(g).name)}</h2>${starButton(favs.has(g.id))}</div>
           <div class="muted">${esc(g.howNl ? g.howNl[0].toUpperCase() + g.howNl.slice(1) : 'Afgelopen')} na ${movesOf(g)} zetten${opening ? `, ${esc(opening)}` : ''}</div>
           <div>${youHad(g.playerColor)}</div>
           <div class="g-rate" id="s-rate">${rateHtml(g)}</div>
@@ -236,6 +250,7 @@ export async function renderHome(app) {
   };
   const matches = g => {
     const f = filters;
+    if (f.fav && !favs.has(g.id)) return false;
     if (f.result && g.outcome !== f.result) return false;
     if (f.speed && g.timeClass !== f.speed) return false;
     if (f.color && g.playerColor !== f.color) return false;
@@ -260,6 +275,7 @@ export async function renderHome(app) {
       <label class="f-search">${ICON.search}<input type="search" id="f-q" list="f-opps" placeholder="Zoek tegenstander of opening" aria-label="Zoek tegenstander of opening" value="${esc(filters.q)}" autocomplete="off" enterkeyhint="search"></label>
       <datalist id="f-opps">${opps.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
       ${RESULTS.map(([v, t]) => `<button type="button" class="btn f-btn ${v}" data-r="${v}" aria-pressed="${filters.result === v}" aria-label="${t}" title="${t}">${resultMark(v)}</button>`).join('')}
+      <button type="button" class="btn f-btn f-fav" id="f-fav" aria-pressed="${filters.fav}" aria-label="Alleen favorieten" title="Alleen favorieten">${ICON.fav}</button>
       <button type="button" class="btn f-btn${extraOn() ? ' on' : ''}" id="f-more" aria-expanded="${moreFilters}" aria-label="Meer filters" title="Meer filters">${ICON.gear}</button>
     </div>
     <div class="filters f-extra${moreFilters ? '' : ' hidden'}">
@@ -271,6 +287,11 @@ export async function renderHome(app) {
       $$('[data-r]', filterBar).forEach(x => x.setAttribute('aria-pressed', filters.result === x.dataset.r));
       paint();
     }));
+    $('#f-fav', filterBar).addEventListener('click', e => {
+      filters.fav = !filters.fav;
+      e.currentTarget.setAttribute('aria-pressed', filters.fav);
+      paint();
+    });
     $('#f-more', filterBar).addEventListener('click', e => {
       moreFilters = !moreFilters;
       $('.f-extra', filterBar).classList.toggle('hidden', !moreFilters);
@@ -286,18 +307,26 @@ export async function renderHome(app) {
 
   // ---------- kaarten ----------
   let io = null;
-  const paint = (s = aa.state()) => {
-    const shown = games.filter(matches);
+  const paintInfo = (n, total) => {
     const fi = $('#f-info', filterBar);
-    fi.innerHTML = Object.values(filters).some(Boolean) ? `${shown.length} van ${games.length} partijen <button type="button" class="linkbtn" id="f-reset">Filters wissen</button>` : '';
+    const others = Object.entries(filters).some(([k, v]) => k !== 'fav' && v);
+    const count = !filters.fav ? `${n} van ${total} partijen` : others ? `${n} van ${favs.size} favorieten` : `${n} ${n === 1 ? 'favoriet' : 'favorieten'}`;
+    fi.innerHTML = filters.fav || others ? `${count} <button type="button" class="linkbtn" id="f-reset">Filters wissen</button>` : '';
     $('#f-reset', fi)?.addEventListener('click', () => { filters = { ...NO_FILTER }; paintFilters(); paint(); });
+  };
+  const paint = (s = aa.state()) => {
+    const all = pool();
+    const shown = all.filter(matches);
+    paintInfo(shown.length, all.length);
     if (!shown.some(g => g.id === selected)) selected = shown[0]?.id || null;
-    box.innerHTML = `${shown.length ? '' : '<div class="muted" style="padding:6px 0 14px">Geen partijen gevonden met deze filters. Zoek je verder terug? Laad dan oudere partijen.</div>'}
-      <div class="g-grid">${shown.map(g => cardHtml(g, s)).join('')}<button type="button" class="g-more" id="more">Oudere partijen laden</button></div>`;
+    const none = !filters.fav ? 'Geen partijen gevonden met deze filters. Zoek je verder terug? Laad dan oudere partijen.'
+      : favs.size ? 'Geen favorieten gevonden met deze filters.' : 'Je hebt nog geen favorieten. Tik op de ster bij een partij, dan vind je hem hier altijd terug.';
+    box.innerHTML = `${shown.length ? '' : `<div class="muted" style="padding:6px 0 14px">${none}</div>`}
+      <div class="g-grid">${shown.map(g => cardHtml(g, s)).join('')}${filters.fav ? '' : '<button type="button" class="g-more" id="more">Oudere partijen laden</button>'}</div>`;
     io?.disconnect();
     io = lazyMiniBoards(byId);
     $$('[data-mini]', box).forEach(el => io.observe(el));
-    $('#more', box).addEventListener('click', e => {
+    $('#more', box)?.addEventListener('click', e => {
       e.currentTarget.disabled = true;
       e.currentTarget.textContent = 'Laden…';
       monthsShown++;
@@ -306,11 +335,29 @@ export async function renderHome(app) {
     paintPend(s);
     paintSide();
   };
+  // Favoriet aan of uit. Met het filter aan blijft een uitgezette partij nog even staan: zo is een misklik te herstellen.
+  const toggleFav = g => toggleFavorite(g, deltaOf(g)).catch(err => console.warn('Favoriet bewaren', err));
+  const paintStars = () => {
+    for (const card of $$('.g-card', box)) setStar($('[data-fav]', card), favs.has(card.dataset.id));
+    const b = $('[data-fav]', side);
+    if (b) setStar(b, favs.has(selected));
+    if (filters.fav) paintInfo(pool().filter(matches).length);
+  };
+  const offFavs = onFavorites(async () => {
+    if (!box.isConnected) { offFavs(); return; }
+    favs = await favorites();
+    if (box.isConnected) paintStars();
+  });
+  side.addEventListener('click', e => {
+    const g = e.target.closest('[data-fav]') && byId(selected);
+    if (g) toggleFav(g);
+  });
   box.addEventListener('click', e => {
     const card = e.target.closest('.g-card');
     const g = card && byId(card.dataset.id);
     if (!g) return;
     // knop "Nu"/"Analyseer" terwijl er een rij loopt: niet naar de partij gaan, maar hem vooraan zetten
+    if (e.target.closest('[data-fav]')) { toggleFav(g); return; }
     if (e.target.closest('[data-now]')) { e.preventDefault(); aa.prioritize(g); return; }
     if (e.ctrlKey || e.metaKey || e.shiftKey) return; // nieuw tabblad
     e.preventDefault();
@@ -340,7 +387,7 @@ export async function renderHome(app) {
     if (g && $('#s-rate', side)) $('#s-rate', side).innerHTML = rateHtml(g);
   }).catch(() => { /* chess.com even niet bereikbaar: dan zonder de ontbrekende verschillen */ });
 
-  // Pijltje omhoog/omlaag: de vorige of volgende partij in het voorbeeld; Enter opent hem.
+  // Pijltje omhoog/omlaag: de vorige of volgende partij in het voorbeeld; Enter opent hem, S geeft hem een ster.
   let sideT = null;
   let sideAt = 0;
   const onKey = e => {
@@ -355,6 +402,7 @@ export async function renderHome(app) {
       location.hash = urlOf(g);
       return;
     }
+    if (e.key === 's' || e.key === 'S') { const g = byId(selected); if (g) toggleFav(g); return; }
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     const cards = $$('.g-card', box);
     if (!step || !cards.length) return;

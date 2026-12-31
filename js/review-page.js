@@ -18,6 +18,7 @@ import { BOT_LEVELS, levelById, levelForRating, pickBotMove } from '../lib/bot.j
 import { clsIcon, CLS_HELP, ICON, resultIcon } from './icons.js';
 import { $, $$, h, esc as escRaw, fmtClock, evalWords, evClass, figHtml as esc, sanWords, matDiff, rateDiff } from './util.js';
 import * as store from './store.js';
+import { favorites, toggleFavorite, starButton, setStar } from './favorites.js';
 import { gameOfReview } from './live-store.js';
 import { createEngine, borrowEngines, returnEngines, poolSize, LiveAnalyser } from './engine-web.js';
 import { playSound, playMove, soundEnabled } from './sound.js';
@@ -87,7 +88,8 @@ export async function renderReview(root, id, params, opts = {}) {
       aa.resume();
     };
     try {
-      if (rec) { /* opnieuw analyseren: record is al bekend */ } else if (id.startsWith('cc-')) {
+      rec ||= (await favorites()).get(id)?.game || null; // een favoriet is bewaard met partij en al
+      if (rec) { /* al bekend: opnieuw analyseren of een favoriet */ } else if (id.startsWith('cc-')) {
         body.innerHTML = '<div class="big-msg"><h2>Partij opzoeken…</h2><p>In de openbare archieven van chess.com.</p></div>';
         rec = await store.findGame(id.slice(3), (params.get('u') || '').split(',').filter(Boolean));
       } else if (id.startsWith('pgn-')) {
@@ -243,6 +245,7 @@ class ReviewView {
       </div>`;
     $$('.m-tools [data-nav]', this.root).forEach(b => b.addEventListener('click', () => this.nav(b.dataset.nav)));
     this.root.firstElementChild.addEventListener('click', e => {
+      if (e.target.closest('[data-fav]')) this.nav('fav');
       if (!e.target.closest('[data-snd]')) return;
       const on = !soundEnabled();
       store.setSetting('sound', on);
@@ -308,10 +311,22 @@ class ReviewView {
   // ---------- navigatie ----------
   key(e) {
     if (e.target.closest?.('input, textarea, select')) return;
-    const map = { ArrowLeft: 'prev', ArrowRight: 'next', Home: 'first', End: 'last', f: 'flip', F: 'flip', o: 'summary', O: 'summary' };
+    const map = { ArrowLeft: 'prev', ArrowRight: 'next', Home: 'first', End: 'last', f: 'flip', F: 'flip', o: 'summary', O: 'summary', s: 'fav', S: 'fav' };
     if (map[e.key]) { e.preventDefault(); this.nav(map[e.key]); }
   }
+  // Ster (favoriet): in het overzicht op een telefoon, bij de knoppen op een groter scherm
+  star(cls = '') {
+    if (this.practice) return '';
+    favorites().then(m => { for (const b of $$('[data-fav]', this.root)) setStar(b, m.has(this.a.id)); });
+    return starButton(false, cls);
+  }
   nav(what) {
+    if (what === 'fav') {
+      if (this.practice) return;
+      toggleFavorite({ ...this.a, plies: this.n }, this.rateDelta).then(on => { for (const b of $$('[data-fav]', this.root)) setStar(b, on); })
+        .catch(e => console.warn('Favoriet bewaren', e));
+      return;
+    }
     if (what === 'flip') {
       this.orientation = this.orientation === 'white' ? 'black' : 'white';
       this.cg.set({ orientation: this.orientation });
@@ -930,6 +945,7 @@ class ReviewView {
     const flip = h(`<button class="btn icon-btn" title="Draai bord (F)" aria-label="Draai bord">${ICON.flip}</button>`);
     flip.addEventListener('click', () => this.nav('flip'));
     tools.append(flip);
+    if (!this.practice && !summary) tools.append(h(this.star('btn icon-btn')));
     dock.append(tools);
   }
 
@@ -970,7 +986,7 @@ class ReviewView {
     const sw = r.summary.w;
     const sb = r.summary.b;
     if (this.notice) body.append(h(`<div class="notice">${this.notice}</div>`));
-    this.say(body, this.coach(`${this.phone ? '' : `<div class="head">${this.a.outcome ? resultIcon(this.a.outcome) : ''}<span class="ttl">${this.summaryTitle()}</span></div>`}<div>${this.summaryText()}</div>`));
+    this.say(body, this.coach(`${this.phone ? this.star() : `<div class="head">${this.a.outcome ? resultIcon(this.a.outcome) : ''}<span class="ttl">${this.summaryTitle()}</span>${this.star()}</div>`}<div>${this.summaryText()}</div>`));
     if (this.a.playerColor) body.append(this.takeaways());
     if (this.phone) body.append(this.graph(Math.max(90, Math.min(130, window.innerHeight * 0.11)), body.clientWidth - 28));
     const rows = CLS_ORDER.map(k => {

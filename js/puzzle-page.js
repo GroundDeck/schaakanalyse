@@ -281,7 +281,7 @@ class PuzzleSession extends BoardSession {
     this.showBoard();
   }
 
-  // De oplossing: zelf doorheen stappen
+  // De oplossing: de goede zet komt meteen op het bord, daarna stap je zelf verder
   solution() {
     const z = this.pz;
     z.clean = false;
@@ -289,6 +289,7 @@ class PuzzleSession extends BoardSession {
     z.wrong = null;
     this.count(false);
     this.openWalk({ ...this.solutionWalk(z.p.moves.slice(1)), pos: z.k - 1 });
+    this.walkTo(z.k); // meteen de goede zet spelen
   }
 
   showWrong() {
