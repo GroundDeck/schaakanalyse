@@ -28,6 +28,7 @@ import { gameOfReview } from './live-store.js';
 import { createEngine, borrowEngines, returnEngines, poolSize, LiveAnalyser } from './engine-web.js';
 import { playSound, playMove, soundEnabled } from './sound.js';
 import { offLine } from './opening-trainer.js';
+import { openShare } from './share-gif.js';
 import { PRACTICE_EVENT, openPractice, playOverText } from './practice.js';
 import { PREVIEW_BLUE, BRUSHES, markSquares, EVALBAR_HTML, uciMove, arrow, squarePos, clsBadge, paintEvalBar, gameOverText, hexA, graphSvg, fitCloud } from './board-ui.js';
 
@@ -1184,10 +1185,10 @@ class ReviewView {
   // "Kort samengevat": fases, je valkuil (ook vergeleken met eerdere partijen) + tip, je sterkste moment.
   // Eerst zonder geschiedenis tekenen, daarna bijwerken zodra de eerdere partijen geladen zijn.
   takeaways() {
-    const box = h('<div class="takeaways"><div class="section-title">Kort samengevat</div><ul></ul></div>');
+    const box = h(`<div class="takeaways"><div class="section-title">Kort samengevat${this.practice ? '' : `<button type="button" class="btn btn-small" data-share title="Deel een moment als bewegend plaatje">${ICON.share} Deel</button>`}</div><ul></ul></div>`);
+    $('[data-share]', box)?.addEventListener('click', () => openShare(this.root, { game: this.game, review: this.review, a: this.a, orientation: this.orientation }));
     const paint = history => {
       const items = gameTakeaways(this.review, this.a.playerColor, history);
-      box.classList.toggle('hidden', !items.length);
       $('ul', box).innerHTML = items.map(it => `<li class="tk-${it.kind}">${it.kind === 'strong'
         ? `Sterkste moment: ${this.gameLink(it.ply, this.moveLabel(this.review.moves[it.ply - 1]))}.`
         : esc(it.text)}</li>`).join('');
