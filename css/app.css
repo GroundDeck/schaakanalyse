@@ -1582,6 +1582,15 @@ cg-board square.cam-doubt { background-color: rgba(247, 192, 69, .55); box-shado
 }
 @media (max-width: 600px) { .day-bar { margin-bottom: 6px; } .section-title:has(.btn) .hint { display: none; } }
 
+/* waar wordt er gerekend: telefoontje = dit apparaat, wolk = de cloud */
+.row-busy svg, .g-where svg { width: 18px; height: 18px; flex: none; }
+.g-where { display: inline-flex; align-items: center; gap: 6px; }
+div.g-where { display: flex; margin-top: 4px; }
+/* er is een nieuwe versie */
+.new-version { position: fixed; z-index: 60; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; width: max-content; max-width: calc(100vw - 24px); padding: 10px 10px 10px 18px; border-radius: 16px; background: var(--panel-2); box-shadow: 0 6px 24px #000a; font-weight: 600; }
+@media (max-width: 900px) { .new-version { bottom: calc(var(--nav-h) + 12px); } }
+body:has(.analysis, .training-session, .settings-page) .new-version { display: none; } /* niet midden in een partij of oefening; bij Instellingen staat een eigen knop */
+
 #cl-use .progress { margin: 14px 0 8px; }
 #cl-use .muted { margin-top: 4px; }
 

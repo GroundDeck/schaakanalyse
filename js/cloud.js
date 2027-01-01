@@ -84,6 +84,35 @@ export async function usage() {
   return { ...u, left: Math.max(0, Math.floor((u.limit - u.used) / u.perGame)), month };
 }
 
+// ---------- rekent de cloud aan potjes van jou? ----------
+// { now: { id, opponent, k, n } | null, ids: Set van alles wat de cloud nog gaat doen }
+const NO_WORK = { now: null, ids: new Set() };
+let work = NO_WORK;
+let workT = 0;
+let idle = 0;
+const workSubs = new Set();
+export const working = () => (isOn() ? work : NO_WORK);
+export function onWork(cb) { workSubs.add(cb); return () => workSubs.delete(cb); }
+const watching = () => document.visibilityState === 'visible' && !!document.querySelector('.games-page, .settings-page');
+// Volgen zolang je ernaar kijkt en er iets te doen is. Is er een potje klaar, dan halen we het meteen op.
+export async function followWork() {
+  clearTimeout(workT);
+  if (!isOn() || !watching()) return;
+  const acc = account();
+  let w = null;
+  try { w = await call(acc, await loadMarks(acc.user), '', null, 'calc'); } catch { /* volgende keer beter */ }
+  clearTimeout(workT);
+  if (w && still(acc)) {
+    const before = work;
+    work = { now: w.now, ids: new Set([...(w.now ? [w.now.id] : []), ...w.waiting]) };
+    for (const cb of [...workSubs]) cb();
+    if ([...before.ids].some(id => !work.ids.has(id))) sync();
+  }
+  // niets te doen? Kort na het openen nog een paar keer kijken (de cloud zoekt dan net naar nieuwe potjes), daarna elke minuut
+  idle = work.ids.size ? 0 : idle + 1;
+  workT = setTimeout(followWork, work.now ? 6000 : idle > 3 ? 60000 : 8000);
+}
+
 // Ingepakt (gzip) is een analyse ongeveer vier keer zo klein
 async function pack(v) {
   const text = JSON.stringify(v);
@@ -229,6 +258,7 @@ export function sync() {
       set({ busy: false, error: e.message, code: e.code, left: 0 });
     }
     if (news) for (const cb of [...newsSubs]) cb();
+    if (!work.ids.size) followWork();
   })().finally(() => { running = null; if (want) { want = false; soon(); } });
   return running;
 }
@@ -273,8 +303,9 @@ export function turnOff() { write('sa.cloud', { ...account(), on: false }); set(
 
 export function startCloud() {
   store.onChanged(() => { if (isOn()) soon(); });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); else if (soonT) { clearTimeout(soonT); sync(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { idle = 0; sync(); followWork(); } else if (soonT) { clearTimeout(soonT); sync(); } });
   window.addEventListener('online', sync);
+  window.addEventListener('hashchange', () => setTimeout(followWork, 300));
   setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 5 * 60 * 1000);
   return settle(8000);
 }

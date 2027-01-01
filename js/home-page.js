@@ -10,7 +10,7 @@ import { graphSvg } from './board-ui.js';
 import { miniBoardHtml, endPosition, lazyMiniBoards } from './mini-board.js';
 import { paintDashboard } from './dashboard.js';
 import * as aa from './auto-analyse.js';
-import { onNews } from './cloud.js';
+import { onNews, onWork, working } from './cloud.js';
 import { isPlayerName } from './find-game.js';
 import { favorites, toggleFavorite, onFavorites, starButton, setStar, noteBox } from './favorites.js';
 
@@ -149,17 +149,21 @@ export async function renderHome(app) {
     const opp = accOf(g, g.playerColor === 'w' ? 'b' : 'w');
     return `<span class="g-acc"><b>${acc}%</b> jij</span><span class="g-bar ${g.outcome}"><span style="width:${acc}%"></span></span>${opp === null ? '' : `<span class="g-opp">${opp}% tegenstander</span>`}`;
   };
+  const busy = (icon, where, pct) => `<span class="row-busy" title="${where === 'Cloud' ? 'Wordt in de cloud berekend' : 'Wordt op dit apparaat berekend'}">${icon}${where} ${pct}%</span><span class="g-bar busy"><span style="width:${pct}%"></span></span>`;
   const status = (g, s) => {
     if (!ready) return '<span class="g-wait"></span>';
     const acc = accOf(g, g.playerColor);
     if (done.has(g.id)) return acc === null ? '<span class="muted small">Geanalyseerd</span>' : accBar(g, acc);
     if (s.current?.id === g.id) {
       const pct = Math.round((100 * s.current.k) / Math.max(1, s.current.n));
-      return `<span class="row-busy"><span class="spin"></span>${pct}%</span><span class="g-bar busy"><span style="width:${pct}%"></span></span>`;
+      return busy(ICON.device, 'Dit apparaat', pct);
     }
+    const w = working();
+    if (w.now?.id === g.id) return busy(ICON.cloud, 'Cloud', Math.round((100 * w.now.k) / Math.max(1, w.now.n)));
     // loopt er een rij: "Nu" zet deze partij vooraan (de huidige wordt even onderbroken)
     const now = label => `<button type="button" class="btn btn-small" data-now title="Deze partij nu analyseren, daarna verder met de rij">${label}</button>`;
     if (s.ids.has(g.id)) return `<span class="queued"><span class="muted small">in de rij</span>${now('Nu')}</span>`;
+    if (w.ids.has(g.id)) return `<span class="g-where muted small">${ICON.cloud}in de rij</span>`;
     if (s.running && aa.isAnalysable(g)) return now('Analyseer');
     return '<span class="muted small">Nog niet geanalyseerd</span>';
   };
@@ -187,13 +191,20 @@ export async function renderHome(app) {
   const paintPend = s => {
     if (!ready) return;
     const todo = games.filter(g => !done.has(g.id) && aa.isAnalysable(g));
+    const w = working();
     if (s.running) {
       const cur = s.current;
       const pct = cur ? (100 * (s.done + cur.k / Math.max(1, cur.n))) / Math.max(1, s.total) : (100 * s.done) / Math.max(1, s.total);
-      pend.innerHTML = `<div class="new-games"><div><b>Partij ${Math.min(s.done + 1, s.total)} van ${s.total} wordt geanalyseerd</b>${cur?.opponent ? ` <span class="muted">(tegen ${esc(cur.opponent)})</span>` : ''}
+      pend.innerHTML = `<div class="new-games"><div><b class="g-where">${ICON.device}Dit apparaat: partij ${Math.min(s.done + 1, s.total)} van ${s.total}</b>${cur?.opponent ? ` <span class="muted">(tegen ${esc(cur.opponent)})</span>` : ''}${w.ids.size ? `<div class="g-where small">${ICON.cloud}Cloud: nog ${w.ids.size} in de rij</div>` : ''}
         <div class="progress"><div style="width:${pct.toFixed(0)}%"></div></div></div>
         <button class="btn btn-small" id="pend-stop">Stoppen</button></div>`;
       $('#pend-stop', pend).addEventListener('click', () => aa.stop());
+    } else if (w.now) {
+      const left = w.ids.size - 1;
+      pend.innerHTML = `<div class="new-games"><div><b class="g-where">${ICON.cloud}De cloud berekent ${left ? `${w.ids.size} potjes` : 'je potje'}</b> <span class="muted">Nu tegen ${esc(w.now.opponent || '?')}. Je hoeft de app niet open te houden.</span>
+        <div class="progress"><div style="width:${((100 * w.now.k) / Math.max(1, w.now.n)).toFixed(0)}%"></div></div></div>
+        ${todo.length ? '<button class="btn btn-small" id="pend-here" title="Ook dit apparaat laten rekenen, dan is het sneller klaar">Help mee</button>' : ''}</div>`;
+      $('#pend-here', pend)?.addEventListener('click', () => aa.enqueue(todo, { fast: true }));
     } else if (todo.length) {
       pend.innerHTML = `<div class="new-games"><div><b>${todo.length} ${todo.length === 1 ? 'partij is' : 'partijen zijn'} nog niet geanalyseerd.</b> <span class="muted">Daarna ${todo.length === 1 ? 'telt hij' : 'tellen ze'} mee in je training en inzichten.</span></div>
         <button class="btn btn-small btn-green" id="pend-all">${todo.length === 1 ? 'Analyseer' : `Alle ${todo.length} analyseren`}</button></div>`;
@@ -455,6 +466,11 @@ export async function renderHome(app) {
   if (!cached) loadRatings();
   if (fromGame) { window.scrollTo(0, fromGame); fromGame = 0; }
   if (!ready) doneP.then(m => { if (!box.isConnected) return; done = m; ready = true; games = withAnalysed(games); paint(); });
+  const offWork = onWork(() => {
+    if (!box.isConnected) { offWork(); return; }
+    paintStatus(aa.state());
+    paintPend(aa.state());
+  });
   const offNews = onNews(async () => { // potjes die een ander apparaat berekende
     if (!box.isConnected) { offNews(); return; }
     const m = new Map((await store.allAnalyses()).map(a => [a.id, a]));

@@ -26,6 +26,8 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Klopt js/version.js met manifest.json?
+        run: grep -q "'$(jq -r .version manifest.json)'" js/version.js
       - name: Site samenstellen (alleen de app, niet de extensies)
         run: |
           mkdir -p _site

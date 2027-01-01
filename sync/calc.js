@@ -51,6 +51,18 @@ export class Calc extends DurableObject {
     await this.kv.setAlarm(Date.now() + wait);
   }
 
+  // Hoe ver zijn we met de potjes van deze speler? { now: { id, opponent, k, n } | null, waiting: [id's] }
+  async progress(user) {
+    const jobs = [...await this.kv.list({ prefix: 'job:' })];
+    const cur = await this.kv.get('cur');
+    const [key, job] = jobs[0] || [];
+    const day = await this.kv.get('day');
+    const full = day?.day === new Date().toISOString().slice(0, 10) && day.n >= DAY_MAX && cur?.key !== key; // morgen verder
+    const now = job?.user === user && !full
+      ? { id: job.rec.id, opponent: job.rec.opponent, k: cur?.key === key ? cur.positions.filter(Boolean).length : 0, n: job.rec.plies + 1 } : null;
+    return { now, waiting: jobs.filter(([, j]) => j.user === user && j.rec.id !== now?.id).map(([, j]) => j.rec.id) };
+  }
+
   async report(more) {
     const s = { ...await this.kv.get('status'), ...more };
     await this.kv.put('status', s);
