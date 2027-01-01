@@ -565,6 +565,11 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
 .d-ends { display: flex; justify-content: space-between; gap: 10px; color: var(--text-3); line-height: 18px; }
 .d-ends .d-tip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .d-ends b { color: var(--text); }
+.acc-plot.d-plot { height: 170px; margin: 18px 6px 12px 42px; }
+.acc-plot polyline { stroke: var(--green); stroke-width: 2.5; }
+.acc-y { position: absolute; left: -42px; width: 34px; text-align: right; transform: translateY(-50%); color: var(--text-3); font-size: 12px; line-height: 1; }
+.acc-tip { display: flex; justify-content: space-between; gap: 10px; padding-left: 42px; color: var(--text-3); }
+.acc-tip b { color: var(--text); }
 .d-none { padding: 14px 0; }
 @container (min-width: 560px) {
   .dash { display: grid; grid-template-columns: 330px minmax(0, 1fr); align-items: center; }
@@ -714,6 +719,8 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
 .gem-link:hover { background: var(--panel-2); }
 .gem-link .go { margin-left: auto; }
 .gem-link .go svg { width: 20px; height: 20px; fill: currentColor; }
+.gem-kinds { margin-top: 12px; }
+.gem-about { padding: 10px 0 2px; }
 .gems { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 14px; margin: 16px 0; }
 .gem { color: inherit; text-decoration: none; background: var(--panel); border-radius: var(--radius); }
 .gem .gem-board { width: 100%; height: auto; aspect-ratio: 1; }

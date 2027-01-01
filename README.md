@@ -12,7 +12,7 @@ Analyse van je **afgelopen** chess.com-partijen, zoals Game Review, maar gratis 
 - **Zetten per soort:** klik in het overzicht op bijvoorbeeld *Briljant* of *Blunder* en je ziet al die zetten van jou en je tegenstander.
 - **Duidelijk einde:** bij de laatste zet laat het bord zien of het mat, opgave, tijd of remise is en wie er wint.
 - **Partijrating en vaardigheden:** per partij een schatting van je niveau en een beoordeling voor opening, tactiek, strategie en eindspel, voor jou én je tegenstander. Bij **Inzichten** staan ze over al je partijen, met de trend.
-- **Briljante zetten:** een verzameling van je mooiste zetten.
+- **Briljante zetten:** een verzameling van je mooiste zetten: briljant, geweldig, speciaal (vork, penning, ...) en lastig.
 - **Goede zetten per stelling** met de reden erbij; beweeg erover om ze op het bord te zien.
 - **Live bord:** kijk je mee bij twee anderen aan een echt bord? Speel hun zetten na en zie per zet de beoordeling. Je kunt het bord draaien, de beste volgende zet aan- of uitzetten, en halverwege instappen: zet de stelling goed, dan telt alleen wat daarna komt.
 - **Partijen aan het bord bewaren:** vul de namen in en je vindt elke live partij later terug om verder te gaan of te analyseren. In de spelermodus kan er een schaakklok mee, die vanzelf wisselt na een zet.
