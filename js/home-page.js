@@ -70,7 +70,7 @@ export async function renderHome(app) {
   homeLoadedAt = Date.now();
   const current = waitPage(app, shell());
   // Eerst de eigen kopie van de vorige keer tonen (meteen), en ondertussen bij chess.com verversen.
-  const freshP = store.recentGames(user, monthsShown, 0, 45000, true);
+  const freshP = store.recentGames(user, monthsShown, 45000, true);
   freshP.catch(() => {});
   let favs = new Map(); // id -> favoriet
   const favP = favorites();

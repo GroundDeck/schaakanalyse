@@ -172,7 +172,7 @@ export async function autoCheck() {
   checking = true;
   try {
     const months = new Date().getDate() <= 2 ? 2 : 1; // net een nieuwe maand: ook de vorige bekijken
-    const games = await store.recentGames(user, months, 0, 45000);
+    const games = await store.recentGames(user, months, 45000);
     const have = new Set((await store.allAnalyses()).map(a => a.id));
     // games: nieuwste eerst. Met een limiet tellen alleen de laatste X partijen mee (ook als die al geanalyseerd zijn),
     // zodat er na veel spelen niet een lange rij oude partijen op de achtergrond gaat rekenen.

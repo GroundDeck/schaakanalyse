@@ -57,7 +57,7 @@ export async function renderOpenings(root, params, parts = []) {
   const view = active = new OpeningsView(root, data, color, path);
   // Ook partijen die (nog) niet geanalyseerd zijn tellen mee voor de resultaten: op de achtergrond ophalen.
   if (extraGames === null && user) {
-    store.recentGames(user, 3, 0, 40000)
+    store.recentGames(user, 3, 40000)
       .then(list => { extraGames = list; })
       .catch(() => { extraGames = kept || []; })
       .then(() => { if (active === view) view.setData(buildData(analyses, openings, extraGames)); });
