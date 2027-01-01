@@ -2,6 +2,7 @@
 // partij erbij staat, blijft hij te openen als chess.com hem niet meer in de laatste maanden heeft staan.
 import { ICON } from './icons.js';
 import { h } from './util.js';
+import { changed } from './store.js';
 
 let dbp = null;
 function db() {
@@ -46,6 +47,14 @@ const slim = g => Object.fromEntries(KEEP.filter(k => g[k] !== undefined).map(k 
 const cleanNote = t => (typeof t === 'string' ? t.replace(/\r/g, '').trim().slice(0, NOTE_MAX) : '');
 const dropped = new Map(); // notities van partijen die je net uitzette: ster weer aan = notitie terug
 
+// Wanneer je een ster weghaalde: zo verdwijnt hij ook op je andere apparaten (js/cloud.js)
+const GONE = 'sa.favGone';
+export const goneFavorites = () => JSON.parse(localStorage.getItem(GONE) || '{}');
+function markGone(id, t) {
+  const { [id]: _, ...rest } = goneFavorites();
+  localStorage.setItem(GONE, JSON.stringify(t ? { ...rest, [id]: t } : rest));
+}
+
 // Aan of uit; geeft terug of de partij nu een favoriet is
 export async function toggleFavorite(game, delta = null) {
   const map = await favorites();
@@ -54,8 +63,10 @@ export async function toggleFavorite(game, delta = null) {
   if (!on) dropped.set(game.id, map.get(game.id).note);
   await run('readwrite', s => (on ? s.put(f) : s.delete(game.id)));
   if (on) map.set(game.id, f); else map.delete(game.id);
+  markGone(game.id, on ? 0 : Date.now());
   tabs?.postMessage('changed');
   tell();
+  changed();
   return on;
 }
 
@@ -65,20 +76,39 @@ export async function setNote(id, text) {
   const note = cleanNote(text);
   if (!f || (f.note || '') === note) return;
   f.note = note;
+  f.mod = Date.now();
   await run('readwrite', s => s.put(f));
+  tabs?.postMessage('changed');
+  tell();
+  changed();
+}
+
+export const favAt = f => Math.max(Number(f.at) || 0, Number(f.mod) || 0); // laatste wijziging
+// Op een ander apparaat weggehaald
+export async function dropFavorites(list) {
+  const map = await favorites();
+  for (const { id, t } of list) {
+    if (!map.has(id) || favAt(map.get(id)) >= t) continue;
+    await run('readwrite', s => s.delete(id));
+    map.delete(id);
+    markGone(id, t);
+  }
   tabs?.postMessage('changed');
   tell();
 }
 
 // Voor de back-up. Terugzetten vult aan: wat je hier al had, blijft staan.
 export async function exportFavorites() { return [...(await favorites()).values()]; }
-export async function importFavorites(list) {
+// newer: uit de cloud, dan telt de laatste wijziging.
+export async function importFavorites(list, newer = false) {
   if (!Array.isArray(list)) return;
   const map = await favorites();
   for (const f of list) {
-    if (typeof f?.id !== 'string' || !/^[\w-]+$/.test(f.id) || typeof f.game?.pgn !== 'string' || f.game.id !== f.id || map.has(f.id)) continue;
+    if (typeof f?.id !== 'string' || !/^[\w-]+$/.test(f.id) || typeof f.game?.pgn !== 'string' || f.game.id !== f.id || (map.has(f.id) && !(newer && favAt(f) > favAt(map.get(f.id))))) continue;
     const rec = { id: f.id, at: Number(f.at) || Date.now(), delta: Number.isFinite(f.delta) ? f.delta : null, game: slim(f.game) };
     if (cleanNote(f.note)) rec.note = cleanNote(f.note);
+    if (Number(f.mod)) rec.mod = Number(f.mod);
+    markGone(f.id, 0);
     await run('readwrite', s => s.put(rec));
     map.set(rec.id, rec);
   }

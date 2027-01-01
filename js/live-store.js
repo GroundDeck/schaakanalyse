@@ -1,6 +1,7 @@
 // Partijen van het live bord bewaren: de partij waar je mee bezig bent, en alle eerdere.
 // Alles staat alleen in deze browser (localStorage) en gaat mee in de back-up.
 import { START_FEN, buildGame } from '../lib/game.js';
+import { changed } from './store.js';
 
 const KEY = 'sa.live';
 const LIST = 'sa.liveGames';
@@ -29,9 +30,33 @@ export function saveGame(g) {
   write(KEY, g);
   if (!g.ucis.length) return;
   const { positions, clock, mode, ...keep } = g; // de engine-lijnen zijn groot en zo weer uitgerekend
+  const old = savedGames().find(x => x.id === g.id);
+  const content = ({ mod, ...x }) => JSON.stringify(Object.entries(x).sort());
+  if (old && content(old) === content(keep)) return;
+  keep.mod = Date.now(); // laatste wijziging, voor je andere apparaten
   write(LIST, [keep, ...savedGames().filter(x => x.id !== g.id)].sort((a, b) => b.date - a.date).slice(0, MAX));
+  changed();
 }
-export const removeGame = id => write(LIST, savedGames().filter(g => g.id !== id));
+const GONE = 'sa.liveGone'; // wanneer je een partij verwijderde: dan verdwijnt hij ook op je andere apparaten
+export const goneGames = () => read(GONE) || {};
+export function removeGame(id, t = Date.now()) {
+  write(LIST, savedGames().filter(g => g.id !== id));
+  write(GONE, { ...goneGames(), [id]: t });
+  changed();
+}
+export const liveAt = g => Number(g.mod) || Number(g.date) || 0;
+// Uit de cloud: nieuw, of elders verder gespeeld
+export function takeGames(list) {
+  const have = new Map(savedGames().map(g => [g.id, g]));
+  const current = read(KEY);
+  for (const g of list) {
+    if (!g?.id || !Array.isArray(g.ucis) || !playable(g) || (have.has(g.id) && liveAt(have.get(g.id)) >= liveAt(g))) continue;
+    have.set(g.id, { ...freshGame(), ...g });
+    // staat hij hier nog op het live bord, dan ook daar verder waar je was
+    if (current?.id === g.id && !location.hash.startsWith('#/live')) write(KEY, { ...current, ...g });
+  }
+  write(LIST, [...have.values()].sort((a, b) => b.date - a.date).slice(0, MAX));
+}
 // Een bewaarde partij weer op het live bord zetten
 export function openSaved(id) {
   const current = read(KEY);

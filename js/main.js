@@ -15,6 +15,7 @@ import * as aa from './auto-analyse.js';
 import { info, initInfo, GLOSSARY, glossaryHtml } from './glossary.js';
 import { advancedCard, renderBrilliant } from './stats-page.js';
 import { applyTheme } from './theme.js';
+import { startCloud, onNews } from './cloud.js';
 import { trackScreenHeight } from './screen-height.js';
 
 // 2.0: nieuwe stukken en stukicoontjes in de tekst. Eén keer voor iedereen aan; daarna geldt weer je eigen keuze.
@@ -209,7 +210,9 @@ function renderPgn(params) {
 window.addEventListener('hashchange', route);
 initInfo();
 route();
-aa.startAuto();
+// eerst de potjes uit de cloud: wat een ander apparaat al berekende, hoeft hier niet meer
+startCloud().finally(() => aa.startAuto());
+onNews(() => { if (location.hash.startsWith('#/inzichten')) renderInsights(); });
 // Zodra het rustig is alvast de training klaarzetten, dan opent die pagina zonder wachten.
 const warm = () => (window.requestIdleCallback || (f => setTimeout(f, 200)))(() => warmTraining());
 setTimeout(warm, 2500);

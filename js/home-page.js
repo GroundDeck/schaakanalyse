@@ -10,6 +10,7 @@ import { graphSvg } from './board-ui.js';
 import { miniBoardHtml, endPosition, lazyMiniBoards } from './mini-board.js';
 import { paintDashboard } from './dashboard.js';
 import * as aa from './auto-analyse.js';
+import { onNews } from './cloud.js';
 import { isPlayerName } from './find-game.js';
 import { favorites, toggleFavorite, onFavorites, starButton, setStar, noteBox } from './favorites.js';
 
@@ -454,6 +455,11 @@ export async function renderHome(app) {
   if (!cached) loadRatings();
   if (fromGame) { window.scrollTo(0, fromGame); fromGame = 0; }
   if (!ready) doneP.then(m => { if (!box.isConnected) return; done = m; ready = true; games = withAnalysed(games); paint(); });
+  const offNews = onNews(async () => { // potjes die een ander apparaat berekende
+    if (!box.isConnected) { offNews(); return; }
+    const m = new Map((await store.allAnalyses()).map(a => [a.id, a]));
+    if (box.isConnected && ready) { done = m; games = withAnalysed(games); paint(); }
+  });
   const offUpgrade = store.onUpgraded(async () => {
     offUpgrade();
     const m = new Map((await store.allAnalyses()).map(a => [a.id, a]));

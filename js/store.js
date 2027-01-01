@@ -16,10 +16,21 @@ export function setting(key) {
   const v = localStorage.getItem('sa.' + key);
   return v === null ? DEFAULTS[key] : JSON.parse(v);
 }
+// Deze keuzes gaan mee naar je andere apparaten (js/cloud.js); geluid, camera en automatisch analyseren blijven per apparaat.
+export const SHARED = ['depth', 'showBest', 'soundSet', 'myOpenings', 'openingAuto', 'coachGame', 'coachWarn', 'notation', 'board', 'pieces', 'lively', 'hangWiggle', 'moveTags'];
 export function setSetting(key, value) {
-  localStorage.setItem('sa.' + key, JSON.stringify(value));
+  const text = JSON.stringify(value);
+  if (SHARED.includes(key) && localStorage.getItem('sa.' + key) !== text) localStorage.setItem('sa.sharedAt', JSON.stringify({ ...sharedAt(), [key]: Date.now() }));
+  localStorage.setItem('sa.' + key, text);
+  changed();
   if (IS_EXTENSION && chrome.storage?.local) chrome.storage.local.set({ [key]: value });
 }
+
+export const sharedAt = () => JSON.parse(localStorage.getItem('sa.sharedAt') || '{}'); // wanneer je een keuze wijzigde
+// cb() als er hier iets is bewaard dat naar de cloud kan
+const changeSubs = new Set();
+export function onChanged(cb) { changeSubs.add(cb); }
+export function changed() { for (const cb of changeSubs) cb(); }
 
 // ---------- IndexedDB ----------
 let dbp = null;
@@ -67,9 +78,24 @@ export async function saveAnalysis(a) {
   await idb('readwrite', s => s.put(a)).catch(e => console.warn('IndexedDB', e));
   mem?.then(m => m.set(a.id, a));
   tabs?.postMessage('changed');
+  changed();
   if (await server()) {
     fetch('/api/analyses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(a) }).catch(() => {});
   }
+}
+
+// Analyses uit de cloud: in één keer bewaren
+export async function putAnalyses(list) {
+  const d = await db();
+  await new Promise((resolve, reject) => {
+    const tx = d.transaction('analyses', 'readwrite');
+    for (const a of list) tx.objectStore('analyses').put(a);
+    tx.oncomplete = resolve;
+    tx.onerror = tx.onabort = () => reject(tx.error);
+  });
+  const m = await mem;
+  for (const a of list) m?.set(a.id, a);
+  tabs?.postMessage('changed');
 }
 
 // Alle analyses blijven na de eerste keer lezen in het geheugen, zodat wisselen van pagina meteen gaat.

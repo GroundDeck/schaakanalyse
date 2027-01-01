@@ -1,8 +1,9 @@
 # Privacy
 
-*Mijn Schaakanalyse* verzamelt geen persoonsgegevens en stuurt niets naar de makers.
+*Mijn Schaakanalyse* verzamelt geen persoonsgegevens en stuurt niets naar de makers, behalve als je zelf *Op al je apparaten* aanzet (zie hieronder).
 
-- **Wat wordt opgeslagen:** je chess.com-gebruikersnaam, je instellingen, je analyses, je favoriete partijen en je trainingsvoortgang. Alles staat alleen in je eigen browser (`localStorage`, IndexedDB en `chrome.storage.local`).
+- **Wat wordt opgeslagen:** je chess.com-gebruikersnaam, je instellingen, je analyses, je favoriete partijen en je trainingsvoortgang. Alles staat in je eigen browser (`localStorage`, IndexedDB en `chrome.storage.local`).
+- **Op al je apparaten (alleen voor een paar vaste gebruikers, met een code):** zet je dit aan, dan staat een kopie van je analyses, favorieten, trainingsvoortgang, live partijen en keuzes ook in een database bij Cloudflare, onder je chess.com-naam. Iedereen met de code kan erbij. Na te veel verkeerde codes wordt een onherkenbare versie van je IP-adres een uur onthouden.
 - **Met wie praat de extensie:** alleen met de openbare chess.com Public API (`https://api.chess.com/pub/...`) om je afgelopen partijen op te halen. Daarbij wordt alleen de gebruikersnaam meegestuurd die in de URL staat.
 - **Op chess.com:** het contentscript kijkt alleen naar de partijpagina om de Game Review-knop om te leiden naar deze analyse. Het leest geen wachtwoorden, berichten of andere gegevens.
 - **Camera (live bord):** alleen als je hem zelf aanzet. De beelden worden op je eigen toestel bekeken, niet opgeslagen en niet verstuurd.

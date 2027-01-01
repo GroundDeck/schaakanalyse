@@ -8,6 +8,7 @@ import { applyTheme, boardOptions, pieceOptions } from './theme.js';
 import { Chessground } from '../vendor/chessground.js';
 import { attachFx } from './board-fx.js';
 import * as aa from './auto-analyse.js';
+import * as cloud from './cloud.js';
 
 const REPO = 'https://github.com/GroundDeck/schaakanalyse';
 const options = (list, cur) => list.map(([v, t]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${t}</option>`).join('');
@@ -22,6 +23,7 @@ export function renderSettings(app) {
       <div class="set-row"><label for="user">Gebruikersnaam op chess.com</label><input id="user" value="${esc(set('user'))}" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
       <div id="user-msg" class="muted small" role="status"></div>
     </div>
+    <div class="card" id="cloud" hidden></div>
     <div class="card"><h2>Uiterlijk</h2><div class="set-look"><div>
       <div class="set-row"><label for="board-theme">Bord</label><select id="board-theme">${boardOptions(set('board'))}</select></div>
       <div class="set-row"><label for="piece-set">Stukken</label><select id="piece-set">${pieceOptions(set('pieces'))}</select></div>
@@ -46,6 +48,7 @@ export function renderSettings(app) {
     <div class="card" id="backup"><h2>Back-up</h2></div>
   </div>`;
   $('#backup', app).append(backupBar());
+  cloudCard($('#cloud', app));
   const example = () => { $('#not-ex', app).innerHTML = pieceIcons({ fig: '♘f3 ♙dxe5', both: '♘Nf3 ♙dxe5', letters: 'Nf3 dxe5' }[set('notation')]); };
   example();
   const on = (sel, fn) => $(sel, app)?.addEventListener('change', e => fn(e.target));
@@ -99,13 +102,59 @@ export function renderSettings(app) {
     }
     store.setSetting('user', u);
     msg.textContent = `Opgeslagen. Je ziet nu de partijen van ${u}.`;
+    cloudCard($('#cloud', app));
     aa.autoCheck();
+  });
+}
+
+// Alles op al je apparaten: alleen voor de namen die in de cloud mogen (js/cloud.js)
+let offCloud = null;
+function cloudCard(box) {
+  offCloud?.();
+  box.hidden = !cloud.canUse();
+  if (box.hidden) return;
+  const line = s => (s.busy ? (s.left > 1 ? `Bezig met bijwerken: nog ${s.left}…` : 'Bezig met bijwerken…')
+    : s.error || (s.at ? `Bijgewerkt om ${new Date(s.at).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' })}.` : ''));
+  const draw = () => {
+    const s = cloud.state();
+    if (s.on && s.code !== 'code') {
+      box.innerHTML = `<h2>Op al je apparaten</h2><p class="muted">Staat aan. Je analyses, favorieten, training en keuzes worden vanzelf gedeeld tussen de apparaten waarop je dit aanzet.</p>
+        <div class="backup"><button class="btn" id="cl-now">Nu bijwerken</button><button class="btn" id="cl-off">Uitzetten op dit apparaat</button></div>
+        <div id="cl-msg" class="small ${s.error ? 'err' : 'muted'}" role="status">${esc(line(s))}</div>`;
+      $('#cl-now', box).addEventListener('click', () => cloud.sync());
+      $('#cl-off', box).addEventListener('click', () => { cloud.turnOff(); draw(); });
+      return;
+    }
+    box.innerHTML = `<h2>Op al je apparaten</h2><p class="muted">Vul op elk apparaat dezelfde code in. Dan staan je analyses, favorieten, training en keuzes overal klaar.</p>
+      <form class="find-form"><input id="cl-code" type="password" placeholder="Code" aria-label="Code" autocomplete="current-password"><button class="btn btn-green">Aanzetten</button></form>
+      <div id="cl-msg" class="small ${s.error ? 'err' : 'muted'}" role="status" style="margin-top:10px">${esc(s.error || '')}</div>`;
+    $('form', box).addEventListener('submit', async e => {
+      e.preventDefault();
+      const code = $('#cl-code', box).value;
+      if (!code.trim()) return;
+      $('button', box).disabled = true;
+      const msg = t => { const m = $('#cl-msg', box); if (m) m.textContent = t; };
+      msg('Even controleren…');
+      try { await cloud.turnOn(code); draw(); } catch (err) {
+        msg(err.message);
+        if ($('#cl-code', box)) $('button', box).disabled = false;
+      }
+    });
+  };
+  draw();
+  offCloud = cloud.onStatus(s => {
+    if (!box.isConnected) { offCloud?.(); return; }
+    if (!s.on) return;
+    if (!$('#cl-now', box) || s.code === 'code') { draw(); return; }
+    const m = $('#cl-msg', box);
+    m.textContent = line(s);
+    m.className = `small ${s.error ? 'err' : 'muted'}`;
   });
 }
 
 // Back-up maken / terugzetten (bijv. om naar een andere browser of computer te verhuizen)
 function backupBar() {
-  const bar = h(`<div><p class="muted">Je analyses, favorieten en trainingsvoortgang staan alleen in deze browser. Met een back-up neem je ze mee naar een ander apparaat.</p>
+  const bar = h(`<div><p class="muted">Je analyses, favorieten en trainingsvoortgang staan in deze browser. Met een back-up bewaar je ze in een bestand, bijvoorbeeld om ze op een ander apparaat terug te zetten.</p>
     <div class="backup"><button class="btn" id="bk-export">Back-up maken</button>
     <label class="btn">Back-up terugzetten<input type="file" id="bk-import" accept=".json,application/json" hidden></label></div>
     <div id="bk-msg" class="muted small" role="status"></div></div>`);
