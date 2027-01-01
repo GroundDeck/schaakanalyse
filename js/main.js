@@ -14,6 +14,7 @@ import * as aa from './auto-analyse.js';
 import { info, initInfo, GLOSSARY, glossaryHtml } from './glossary.js';
 import { advancedCard, renderBrilliant } from './stats-page.js';
 import { applyTheme } from './theme.js';
+import { trackScreenHeight } from './screen-height.js';
 
 // 2.0: nieuwe stukken en stukicoontjes in de tekst. Eén keer voor iedereen aan; daarna geldt weer je eigen keuze.
 if ((store.setting('look') || 1) < 2) {
@@ -22,6 +23,7 @@ if ((store.setting('look') || 1) < 2) {
   store.setSetting('look', 2);
 }
 applyTheme();
+trackScreenHeight();
 $('#sprite').innerHTML = `<svg width="0" height="0">${PIECE_SYMBOLS}</svg>`;
 
 const app = $('#app');

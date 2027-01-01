@@ -20,11 +20,15 @@
   /* menu: links op een computer of tablet, onderin op een telefoon */
   --rail: 100px;
   --nav-h: 0px;
+  /* hoogte die echt in beeld is. 100vh is op een iPad de hoogte zonder adresbalk en tabbladen, dan valt de onderkant weg;
+     js/screen-height.js meet de precieze hoogte */
+  --screen-h: 100vh;
   /* tekstwolk van de coach: licht, zodat de uitleg opvalt */
   --b-bg: #f4f2ed; --b-ink: #1f1d1a; --b-link: #1d5f9c; --b-link2: #2f6f12; --b-chip: #dcebcb; --b-line: #d8d3c7;
   font-family: Inter, "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
 }
 @font-face { font-family: Inter; src: url("../vendor/inter.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@supports (height: 1dvh) { :root { --screen-h: 100dvh; } }
 @media (max-width: 1100px) { :root { --rail: 84px; } }
 @media (max-width: 760px) {
   :root { --rail: 0px; --nav-h: 60px; }
@@ -100,11 +104,11 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 /* ---------- review-pagina ---------- */
 .review {
   /* paneel groeit mee met de vrije ruimte naast het bord (breed scherm = breder paneel) */
-  --board-max: calc(100vh - 32px - 88px);
+  --board-max: calc(var(--screen-h) - 32px - 88px);
   --panel-min: 420px;
   --panel-w: clamp(var(--panel-min), calc(100vw - var(--rail) - var(--board-max) - 96px), 700px);
   display: flex; gap: 20px; justify-content: center; align-items: flex-start;
-  padding: 16px 20px 16px 16px; height: 100vh;
+  padding: 16px 20px 16px 16px; height: var(--screen-h);
 }
 .board-col { display: flex; flex-direction: column; gap: 6px; --eval-w: 30px; --eval-gap: 8px; --board: min(var(--board-max), calc(100vw - var(--rail) - var(--panel-w) - 96px)); }
 /* bord zonder evaluatiebalk (openingen, training): spelersbalken lijnen uit met het bord */
@@ -536,7 +540,7 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
 .games-side { display: none; }
 @media (min-width: 901px) {
   .games-page { grid-template-columns: minmax(0, 1fr) clamp(390px, 40vw, 760px); }
-  .games-side { display: flex; flex-direction: column; gap: 18px; position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 26px 28px; background: var(--panel); }
+  .games-side { display: flex; flex-direction: column; gap: 18px; position: sticky; top: 0; height: var(--screen-h); overflow-y: auto; padding: 26px 28px; background: var(--panel); }
 }
 /* klein dashboard: drie vakjes met ernaast het ratinglijntje; in een smalle kolom klapt het lijntje pas open na een tik */
 #dash { container-type: inline-size; }
@@ -898,6 +902,10 @@ textarea { width: 100%; min-height: 160px; font-family: Consolas, monospace; fon
 }
 .analysis .panel-dock { flex: none; display: flex; flex-direction: column; gap: 10px; }
 .a-tools { display: flex; gap: 8px; }
+@media (min-width: 901px) and (max-width: 1399px) {
+  /* smal paneel: lange tekst over twee regels in plaats van buiten de knop */
+  .a-tools .btn:not(.icon-btn) { min-width: 0; padding: 4px 10px; font-size: 14px; line-height: 1.15; white-space: normal; }
+}
 .analysis .panel-nav { padding: 0; border: 0; background: none; }
 .analysis .panel-nav .btn { min-height: 56px; border-radius: 12px; }
 .analysis .panel-nav .nav-prev { flex: 0 0 84px; }
