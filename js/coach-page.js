@@ -74,6 +74,7 @@ class CoachGame extends BoardSession {
     this.chess = new Chess();
     for (const u of ucis) this.chess.move(uciMove(u));
     this.setOrientation(color);
+    for (const [fen, res] of Object.entries(positions)) this.standing.learn(fen, res);
     this.resume();
   }
 
@@ -277,7 +278,6 @@ class CoachGame extends BoardSession {
       fen: this.chess.fen(), lastMove: last && [last.from, last.to], shapes, squares,
       movableColor: state === 'play' ? (this.color === 'w' ? 'white' : 'black') : undefined,
     });
-    this.bars();
     this.panel({ mine, theirs, danger, last });
   }
 

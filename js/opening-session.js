@@ -144,7 +144,6 @@ export class OpeningSession extends BoardSession {
     if (mine && (teach || this.hint >= 2)) shapes.push(arrow(want.uci, 'best'));
     else if (mine && this.hint === 1) shapes.push({ orig: want.from, brush: 'hint' });
     this.syncBoard({ fen: this.fen, lastMove: this.last ? [this.last.from, this.last.to] : undefined, movableColor: mine && !(item.trap && !this.pos && this.fen !== this.base) ? (item.color === 'w' ? 'white' : 'black') : undefined, shapes });
-    this.bars();
 
     const theirs = this.last && this.last.color !== item.color ? this.last : null;
     const said = theirs ? `<b>${COLOR[theirs.color]} speelt ${esc(theirs.san)}.</b> ${esc(theirs.note)}` : '';
@@ -208,7 +207,6 @@ export class OpeningSession extends BoardSession {
     const last = [this.last.from, this.last.to];
     const sans = [...(item.trap ? item.leadMoves.map(m => m.san) : []), ...item.moves.map(m => m.san)];
     this.strip(START_FEN, sans, i => this.look(sans, i), sans.length - 1);
-    this.bars();
     const next = [this.mix ? 'Volgende' : item.trap ? 'Volgend valletje' : 'Volgende lijn', () => this.go(), { green: true }];
     if (over.teach) {
       this.syncBoard({ fen: this.fen, lastMove: last });
@@ -328,7 +326,6 @@ export class OpeningSession extends BoardSession {
     const best = mine ? free.best.get(chess.fen()) : null;
     const over = chess.isGameOver();
     this.syncBoard({ fen: chess.fen(), lastMove: last && [last.from, last.to], movableColor: over || free.busy ? undefined : chess.turn() === 'w' ? 'white' : 'black', shapes: best ? [arrow(best.uci, 'best')] : [] });
-    this.bars();
     if (over) this.cloud({ head: chess.isCheckmate() ? 'Schaakmat' : 'Remise', html: 'Zet terug of ga terug naar de lijn.' });
     else if (free.busy) this.cloud({ head: 'De tegenpartij denkt na', html: '<span class="spin"></span>' });
     else if (!mine) this.cloud({ head: `Zet nu zelf een stuk van ${other}`, html: hist.length ? 'Wat zou je tegenstander nu doen? Je kunt de computer ook laten zetten.' : `${free.was ? `In deze lijn speelt ${other} hier <b>${esc(free.was.san)}</b>. ` : ''}Doe een andere zet, dan laat ik zien wat jouw beste antwoord is.` });

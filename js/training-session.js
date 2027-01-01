@@ -101,6 +101,7 @@ export class Session extends BoardSession {
     this.g = null;
     this.pz = null;
     this.cg.set({ fen: '8/8/8/8/8/8/8/8 w - - 0 1', movable: { color: undefined } });
+    this.standing.reset();
     $('#pbody', this.root).innerHTML = '';
     this.cloud({ head: 'Nog geen oefeningen', html: 'Voor dit onderdeel zoekt de app stellingen in je eigen geanalyseerde partijen, maar die zijn er nog niet. Analyseer eerst een paar partijen (op de pagina <a href="#/">Partijen</a>), dan verschijnen ze hier vanzelf.' });
     this.strip('8/8/8/8/8/8/8/8 w - - 0 1', []);
@@ -141,8 +142,9 @@ export class Session extends BoardSession {
     const my = this.token;
     try {
       const eng = await this.def();
-      const r = await eng.analyse(g.chess.fen(), { depth: 20, multipv: 1, movetime: 900 });
+      const r = await eng.analyse(g.startFen, { depth: 20, multipv: 1, movetime: 900 });
       if (my !== this.token || this.g !== g) return;
+      this.standing.learn(g.startFen, r);
       const l = r.lines[0];
       if (l?.mate !== undefined) {
         const k = g.userColor === 'w' ? l.mate : -l.mate;
@@ -245,13 +247,15 @@ export class Session extends BoardSession {
     g.thinking = true;
     this.updateGame();
     const t0 = performance.now();
+    const fen = g.chess.fen();
     let uci = null;
     let promoted = null;
     try {
       const eng = await this.def();
       // de computer verdedigt zo goed mogelijk (op lage diepte, want het moet snel)
-      const r = await eng.analyse(g.chess.fen(), { depth: 14, multipv: 1, movetime: this.mod.kind === 'endgame' ? 350 : 500 });
+      const r = await eng.analyse(fen, { depth: 14, multipv: 1, movetime: this.mod.kind === 'endgame' ? 350 : 500 });
       uci = r.bestmove || r.lines[0]?.uci;
+      this.standing.learn(fen, r);
       const l = r.lines[0];
       if (l) {
         const userPov = g.userColor === 'w' ? 1 : -1;
@@ -422,7 +426,6 @@ export class Session extends BoardSession {
       if (kSquares.length <= 2) for (const sq of kSquares) shapes.push({ orig: sq, brush: 'warn' });
     }
     this.syncBoard({ fen: c.fen(), lastMove: last ? [last.from, last.to] : undefined, movableColor: myTurn ? (g.userColor === 'w' ? 'white' : 'black') : undefined, shapes });
-    this.bars();
 
     const m = this.mod;
     const zetten = k => `${k} ${k === 1 ? 'zet' : 'zetten'}`;
@@ -493,6 +496,7 @@ export class Session extends BoardSession {
     const color = p.fen.split(' ')[1];
     this.pz = { p, color, chess: new Chess(p.fen), stage: 0, tries: 0, msg: null, solved: false, showSolution: false, hintSq: null, busy: false, opponentReply: null };
     this.setOrientation(color);
+    if (p.lines) this.standing.learn(p.fen, { depth: 14, lines: p.lines }); // al uitgerekend bij de analyse
     this.updatePuzzle();
   }
 
@@ -745,7 +749,6 @@ export class Session extends BoardSession {
     if (z.hintSq) shapes.push({ orig: z.hintSq, brush: 'hint' });
     const canMove = !z.solved && !z.busy && z.chess.turn() === z.color;
     this.syncBoard({ fen: z.chess.fen(), lastMove, movableColor: canMove ? (z.color === 'w' ? 'white' : 'black') : undefined, shapes });
-    this.bars();
 
     const task = this.task();
     if (z.msg) {

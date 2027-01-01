@@ -71,6 +71,10 @@ export class LiveAnalyser {
     this.enginePromise = null;
     this.token = 0;
     this.cache = new Map();
+    this.busy = 0; // gewone opdrachten die nu lopen of wachten
+    this.waiting = []; // rekenwerk tussendoor (quiet) dat op een vrije engine wacht
+    this.quietToken = 0;
+    this.onResult = null; // (fen, uitkomst, klaar): kijkt mee met alles wat er uitgerekend wordt
   }
   engine() {
     this.enginePromise ||= createEngine();
@@ -81,17 +85,24 @@ export class LiveAnalyser {
     const cached = this.cache.get(key);
     if (cached && cached.depth >= depth) { onUpdate?.(cached, true); return cached; }
     const my = ++this.token;
-    const eng = await this.engine();
-    eng.stop();
-    await this.running;
-    if (my !== this.token) return null; // inmiddels vervangen door een nieuwere stelling
-    const job = eng.analyse(fen, {
-      depth, multipv, movetime,
-      onInfo: r => { if (my === this.token && r.depth >= 6) onUpdate?.(r, false); },
-    });
-    this.running = job.catch(() => {});
-    const res = await job;
+    this.busy++;
+    let res;
+    try {
+      const eng = await this.engine();
+      eng.stop();
+      await this.running;
+      if (my !== this.token) return null; // inmiddels vervangen door een nieuwere stelling
+      const job = eng.analyse(fen, {
+        depth, multipv, movetime,
+        onInfo: r => { if (my === this.token && r.depth >= 6) { onUpdate?.(r, false); this.onResult?.(fen, r, false); } },
+      });
+      this.running = job.catch(() => {});
+      res = await job;
+    } finally {
+      if (!--this.busy) this.waiting.splice(0).forEach(go => go());
+    }
     if (my !== this.token) return null;
+    this.onResult?.(fen, res, true);
     // een met tijdslimiet afgebroken analyse telt als "diep genoeg" voor deze diepte
     if (movetime && res.depth < depth) res.depth = depth;
     this.cache.set(key, res);
@@ -102,4 +113,31 @@ export class LiveAnalyser {
     this.token++;
     this.enginePromise?.then(e => e.stop());
   }
+
+  // Tussendoor een stelling bekijken, zonder een gewone opdracht in de weg te zitten: die gaat altijd voor.
+  // Alleen de laatste telt. De uitkomst gaat naar onResult, niet in de cache: daarvoor is hij niet grondig genoeg.
+  async quiet(fen, { depth, movetime }) {
+    const my = ++this.quietToken;
+    const stale = () => my !== this.quietToken;
+    if (this.quietBusy) this.enginePromise?.then(e => { if (!this.busy) e.stop(); });
+    for (;;) {
+      await new Promise(r => setTimeout(r, 40)); // snel doorbladeren: alleen rekenen waar je stilstaat
+      if (this.busy) await new Promise(go => this.waiting.push(go));
+      if (stale()) return;
+      if (this.busy) continue;
+      const eng = await this.engine();
+      await this.running;
+      if (stale()) return;
+      if (this.busy) continue;
+      this.quietBusy = true;
+      const job = eng.analyse(fen, { depth, multipv: 1, movetime, onInfo: r => { if (!stale() && r.depth >= 8) this.onResult?.(fen, r, false); } });
+      this.running = job.catch(() => {});
+      const res = await job.finally(() => { this.quietBusy = false; });
+      if (stale()) return;
+      if (this.busy && res.depth < depth) continue; // afgebroken voor een gewone opdracht: daarna opnieuw
+      this.onResult?.(fen, res, true);
+      return;
+    }
+  }
+  stopQuiet() { this.quietToken++; }
 }

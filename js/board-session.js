@@ -9,10 +9,12 @@ import { Chess } from '../vendor/chess.js';
 import { attachArrows } from './arrows.js';
 import { attachFx } from './board-fx.js';
 import * as store from './store.js';
-import { $, h, esc as escRaw, figHtml as esc } from './util.js';
+import { $, h, esc as escRaw, figHtml as esc, extraHtml } from './util.js';
 import { ICON, clsIcon } from './icons.js';
 import { walkSteps } from '../lib/walk.js';
-import { BRUSHES, markSquares, fitCloud } from './board-ui.js';
+import { material, extraPieces } from '../lib/game.js';
+import { BRUSHES, EVALBAR_HTML, markSquares, fitCloud } from './board-ui.js';
+import { Standing } from './standing.js';
 import { createEngine, LiveAnalyser } from './engine-web.js';
 import { playSound, playMove, soundEnabled, wake as wakeSound } from './sound.js';
 
@@ -21,7 +23,7 @@ export class BoardSession {
   constructor(root, { title, icon, back = '#/training', mix = null }) {
     this.root = root;
     this.mix = mix;
-    this.live = new LiveAnalyser();
+    this.live = mix ? (mix.live ||= new LiveAnalyser()) : new LiveAnalyser(); // in een mix delen de oefeningen één engine
     this.defEngine = null;
     this.token = 0;
     this.walk = null;
@@ -45,6 +47,7 @@ export class BoardSession {
     window.removeEventListener('keydown', this.onKey);
     window.removeEventListener('resize', this.onResize);
     this.live.cancel();
+    this.live.stopQuiet();
     this.live.enginePromise?.then(e => e.terminate());
     this.defEngine?.then(e => e.terminate());
     this.cg?.destroy();
@@ -55,7 +58,7 @@ export class BoardSession {
       <div class="review training-session">
         <div class="board-col">
           <div class="player-bar" id="pb-top"></div>
-          <div class="board-wrap"><div class="board-holder" id="bholder"><div class="cg-wrap" id="board"></div><div class="overlay" id="ov"></div></div></div>
+          <div class="board-wrap">${EVALBAR_HTML}<div class="board-holder" id="bholder"><div class="cg-wrap" id="board"></div><div class="overlay" id="ov"></div></div></div>
           <div class="player-bar" id="pb-bottom"></div>
         </div>
         <aside class="panel">
@@ -93,6 +96,7 @@ export class BoardSession {
     });
     attachArrows(this.cg);
     attachFx(this.cg);
+    this.standing = new Standing($('#evalbar', this.root), this.live);
   }
 
   setTitle(title, icon) { $('#s-title', this.root).innerHTML = `${icon} ${escRaw(title)}`; }
@@ -102,9 +106,11 @@ export class BoardSession {
     this.cg.set({ orientation: this.orientation });
     if (this.walk) this.renderWalk(); else this.bars();
   }
+  // Begin van een oefening: het bord naar jouw kant
   setOrientation(c) {
     this.orientation = c === 'w' ? 'white' : 'black';
     this.cg.set({ orientation: this.orientation });
+    this.standing.reset();
   }
 
   get phone() { return matchMedia('(max-width: 600px)').matches; }
@@ -242,7 +248,6 @@ export class BoardSession {
     $('#ov', this.root).replaceChildren();
     $('#bholder', this.root).style.removeProperty('--lm');
     this.syncBoard({ fen: s?.fen || t.fen, lastMove: s?.last || t.last, shapes: (s?.arrows || []).map(a => ({ ...a, brush: 'tactic' })), squares: s?.squares || [] });
-    this.bars();
     let tabs = null;
     if (w.tabs.length > 1) {
       tabs = h('<div class="line-tabs"></div>');
@@ -281,13 +286,18 @@ export class BoardSession {
     return row;
   }
 
+  // De stand bij de stelling op het bord: namen met wat ieder aan stukken meer heeft, en de balk
   bars() {
+    const fen = this.boardFen;
+    const mat = material(fen);
+    const extra = extraPieces(fen);
     const { color, you, other } = this.players();
     const opp = color === 'w' ? 'b' : 'w';
-    const bar = (c, name) => `<div class="avatar ${c}">${c === 'w' ? 'W' : 'Z'}</div><span class="name">${escRaw(name)}</span>`;
+    const bar = (c, name) => `<div class="avatar ${c}">${c === 'w' ? 'W' : 'Z'}</div><span class="name">${escRaw(name)}</span>${extraHtml(extra[c], c === 'w' ? mat.w - mat.b : mat.b - mat.w)}`;
     const youBottom = this.orientation === (color === 'w' ? 'white' : 'black');
     $('#pb-top', this.root).innerHTML = youBottom ? bar(opp, other) : bar(color, you);
     $('#pb-bottom', this.root).innerHTML = youBottom ? bar(color, you) : bar(opp, other);
+    this.standing.show(fen, this.orientation);
   }
 
   syncBoard({ fen, lastMove, movableColor, shapes = [], squares = [] }) {
@@ -302,6 +312,8 @@ export class BoardSession {
     }
     this.cg.set({ fen, turnColor: turn, lastMove, check: chess.inCheck() ? turn : false, movable: { color: movableColor, dests }, highlight: { custom: markSquares(squares) } });
     this.cg.setAutoShapes(shapes);
+    this.boardFen = fen;
+    this.bars();
   }
 
   // Tweede engine: speelt de zetten van de computer
