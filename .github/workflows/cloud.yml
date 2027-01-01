@@ -7,7 +7,7 @@ name: Cloudopslag
 on:
   push:
     branches: [main]
-    paths: ['sync/**', '.github/workflows/cloud.yml']
+    paths: ['sync/**', 'lib/**', 'data/openings.json', 'vendor/stockfish/**', '.github/workflows/cloud.yml'] # de Worker rekent met dezelfde code als de app
   workflow_dispatch:
 
 permissions:

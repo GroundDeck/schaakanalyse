@@ -23,7 +23,7 @@ export const canUse = () => USERS.includes(me());
 export const isOn = () => { const a = account(); return !!a?.on && a.user === me(); };
 
 // ---------- stand ----------
-let status = { busy: false, error: null, at: null, left: 0 };
+let status = { busy: false, error: null, at: null, left: 0, calc: null }; // calc = het berekenen als de app dicht is (sync/calc.js)
 const subs = new Set();
 export function onStatus(cb) { subs.add(cb); return () => subs.delete(cb); }
 export const state = () => ({ ...status, on: isOn() });
@@ -114,6 +114,7 @@ async function pull(acc, marks) {
     const r = await call(acc, marks, `&since=${marks.since}`);
     if (!still(acc)) return news;
     more = r.more;
+    if (r.calc) set({ calc: r.calc });
     const got = { analysis: [], fav: [], live: [], pref: [], doc: [] };
     for (const x of r.items) {
       if (x.data === null && !x.gone) { marks.known[`${x.kind} ${x.id}`] = x.t; continue; } // van dit apparaat zelf

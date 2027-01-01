@@ -9,3 +9,4 @@ CREATE UNIQUE INDEX IF NOT EXISTS items_rev ON items (user, rev);
 CREATE TABLE IF NOT EXISTS seq (user TEXT PRIMARY KEY, rev INTEGER NOT NULL);
 -- mislukte pogingen per (gehasht) IP-adres en uur, tegen het raden van de code
 CREATE TABLE IF NOT EXISTS fails (ip TEXT NOT NULL, hour INTEGER NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (ip, hour));
+CREATE TABLE IF NOT EXISTS status (k TEXT PRIMARY KEY, v TEXT NOT NULL); -- hoe het staat met het berekenen (calc.js)

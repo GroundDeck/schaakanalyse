@@ -11,4 +11,25 @@ binding = "DB"
 database_name = "schaakanalyse-sync"
 database_id = "WORDT-INGEVULD-BIJ-HET-LIVEZETTEN"
 
+# Berekent nieuwe potjes terwijl de app dicht is (calc.js)
+[[durable_objects.bindings]]
+name = "CALC"
+class_name = "Calc"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Calc"]
+
+# Stockfish kent ook Node; die takken zijn hier nooit aan de beurt
+[define]
+__filename = "'stockfish.js'"
+
+[alias]
+"fs" = "./leeg.js"
+"path" = "./leeg.js"
+"readline" = "./leeg.js"
+"node:fs" = "./leeg.js"
+"node:crypto" = "./leeg.js"
+"node:worker_threads" = "./leeg.js"
+
 # Geheim (niet in dit bestand): SYNC_CODE, de code die je op elk apparaat invult.
