@@ -31,6 +31,14 @@ export class Calc extends DurableObject {
 
   async wake() { if (await this.kv.getAlarm() === null) await this.kv.setAlarm(Date.now() + 1000); }
 
+  // Gevonden potjes uit de app: niet wachten tot chess.com ze in de lijst zet
+  async add(user, games) {
+    await this.enqueue(user, games, 'app');
+    this.added = true; // rekent hij net? Dan gaat hij hierna meteen door
+    const at = await this.kv.getAlarm();
+    if (at === null || at > Date.now() + 1000) await this.kv.setAlarm(Date.now() + 500);
+  }
+
   async alarm() {
     // Vangnet: wordt dit halverwege afgebroken (te veel rekentijd), dan gaan we over een minuut verder
     await this.kv.setAlarm(Date.now() + 60000);
@@ -48,6 +56,8 @@ export class Calc extends DurableObject {
       this.engine = null;
       await this.report({ error: String(e.message).slice(0, 200), errorAt: new Date().toISOString() });
     }
+    if (this.added) wait = Math.min(wait, 1000);
+    this.added = false;
     await this.kv.setAlarm(Date.now() + wait);
   }
 

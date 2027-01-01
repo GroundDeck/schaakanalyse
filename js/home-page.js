@@ -115,12 +115,12 @@ export async function renderHome(app) {
   if (!box.isConnected) return; // intussen al naar een andere pagina
   if (!games.length) { box.innerHTML = '<div class="muted">Geen partijen gevonden. <a class="linkbtn" href="#/pgn">Zoek via je tegenstander</a></div>'; return; }
 
-  // Een partij die je via de extensie opende, kan al geanalyseerd zijn voordat hij in je eigen lijst bij chess.com staat
-  // (hij is dan bij je tegenstander gevonden): die zetten we er zelf bij.
+  // Een partij die bij je tegenstander is gevonden, kan hier al bewaard of geanalyseerd zijn voordat hij in je eigen lijst bij
+  // chess.com staat: die zetten we er zelf bij.
   const withAnalysed = list => {
     const have = new Set(list.map(g => g.id));
     const since = list.at(-1)?.endTime || 0;
-    const extra = [...done.values()].filter(a => a.source === 'chess.com' && a.pgn && !have.has(a.id) && a.endTime > since
+    const extra = [...done.values(), ...store.foundGames(user).filter(g => !done.has(g.id))].filter(a => a.source === 'chess.com' && a.pgn && !have.has(a.id) && a.endTime > since
       && (a.playerColor === 'w' ? a.white : a.playerColor === 'b' ? a.black : null)?.name?.toLowerCase() === user.toLowerCase());
     return extra.length ? [...list, ...extra].sort((a, b) => b.endTime - a.endTime) : list;
   };

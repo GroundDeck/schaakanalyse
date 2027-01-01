@@ -102,10 +102,11 @@ export async function renderReview(root, id, params, opts = {}) {
       aa.resume();
     };
     try {
-      rec ||= (await favorites()).get(id)?.game || null; // een favoriet is bewaard met partij en al
-      if (rec) { /* al bekend: opnieuw analyseren of een favoriet */ } else if (id.startsWith('cc-')) {
+      rec ||= (await favorites()).get(id)?.game || store.foundGames().find(g => g.id === id) || null; // bewaard met partij en al
+      if (rec) { /* al bekend: opnieuw analyseren, een favoriet of eerder gevonden */ } else if (id.startsWith('cc-')) {
         body.innerHTML = '<div class="big-msg"><h2>Partij opzoeken…</h2><p>In de openbare archieven van chess.com.</p></div>';
         rec = await store.findGame(id.slice(3), (params.get('u') || '').split(',').filter(Boolean));
+        if (rec) store.addFound([rec]).catch(e => console.warn('Gevonden potje bewaren', e));
       } else if (id.startsWith('pgn-')) {
         const pgn = sessionStorage.getItem('pgn:' + id);
         if (pgn) rec = store.pgnToRecord(pgn);

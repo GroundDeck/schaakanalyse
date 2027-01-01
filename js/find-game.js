@@ -33,6 +33,7 @@ export function mountFindGame(box, name = '') {
         say(`Geen recent afgelopen potje van jou tegen ${esc(opp)} gevonden. Net klaar? Probeer het over een minuutje nog eens.`);
         return;
       }
+      store.addFound(games).catch(e => console.warn('Gevonden potjes bewaren', e));
       out.innerHTML = `<div class="find-list">${games.slice(0, SHOWN).map(g => `<a class="find-row" href="#/game/${encodeURIComponent(g.id)}?u=${encodeURIComponent(opp)}">
         ${resultIcon(g.outcome)}<div><b>${RESULT[g.outcome] || 'Partij'} met ${g.playerColor === 'w' ? 'wit' : 'zwart'}</b>${g.isNew ? ' <span class="find-new">nog niet in je lijst</span>' : ''}
         <div class="muted small">${esc(fmtDate(g.date))}, ${Math.ceil(g.plies / 2)} zetten, ${esc(g.howNl)}</div></div>${ICON.next}</a>`).join('')}</div>`;

@@ -1,6 +1,7 @@
 // Je potjes, favorieten en voortgang op al je apparaten, via een kleine opslag bij Cloudflare (map sync/).
 // Alles blijft ook gewoon in deze browser staan; zonder internet werkt de app door en haalt hij het later in.
 // - analyses, favorieten, live partijen en keuzes: de laatste wijziging telt
+// - gevonden potjes (nog niet in je lijst bij chess.com): staan er meteen, en de cloud rekent ze uit
 // - voortgang (training, puzzels, openingen): wordt samengevoegd, zie lib/cloud-merge.js
 import * as store from './store.js';
 import { favorites, goneFavorites, importFavorites, dropFavorites, favAt } from './favorites.js';
@@ -64,10 +65,12 @@ const MESSAGE = {
 };
 async function call(acc, marks, query, items = null, path = 'items') {
   let r;
+  const body = items && JSON.stringify(items);
   try {
     r = await fetch(`${url()}/${path}?user=${encodeURIComponent(acc.user)}&dev=${marks.dev}${query}`, {
       method: items ? 'POST' : 'GET', cache: 'no-store', headers: { Authorization: `Bearer ${encodeURIComponent(acc.code)}` },
-      ...(items ? { body: JSON.stringify(items) } : {}), ...(AbortSignal.timeout ? { signal: AbortSignal.timeout(30000) } : {}),
+      ...(items ? { body, keepalive: body.length < 50000 } : {}), // keepalive: gaat ook door als je de app net sluit
+      ...(AbortSignal.timeout ? { signal: AbortSignal.timeout(30000) } : {}),
     });
   } catch { throw new Error('De cloud is nu niet bereikbaar. Je gegevens staan gewoon nog op dit apparaat.'); }
   const j = await r.json().catch(() => ({}));
@@ -93,24 +96,26 @@ let idle = 0;
 const workSubs = new Set();
 export const working = () => (isOn() ? work : NO_WORK);
 export function onWork(cb) { workSubs.add(cb); return () => workSubs.delete(cb); }
-const watching = () => document.visibilityState === 'visible' && !!document.querySelector('.games-page, .settings-page');
-// Volgen zolang je ernaar kijkt en er iets te doen is. Is er een potje klaar, dan halen we het meteen op.
+const visible = () => document.visibilityState === 'visible';
+const watching = () => !!document.querySelector('.games-page, .settings-page');
+// Zolang de app in beeld is: is er iets nieuws van een ander apparaat of uit de cloud, dan halen we het meteen op.
 export async function followWork() {
   clearTimeout(workT);
-  if (!isOn() || !watching()) return;
+  if (!isOn() || !visible()) return;
   const acc = account();
   let w = null;
-  try { w = await call(acc, await loadMarks(acc.user), '', null, 'calc'); } catch { /* volgende keer beter */ }
+  let marks;
+  try { marks = await loadMarks(acc.user); w = await call(acc, marks, '', null, 'calc'); } catch { /* volgende keer beter */ }
   clearTimeout(workT);
   if (w && still(acc)) {
     const before = work;
     work = { now: w.now, ids: new Set([...(w.now ? [w.now.id] : []), ...w.waiting]) };
     for (const cb of [...workSubs]) cb();
-    if ([...before.ids].some(id => !work.ids.has(id))) sync();
+    if (w.rev > marks.since || status.error || [...before.ids].some(id => !work.ids.has(id))) sync();
   }
-  // niets te doen? Kort na het openen nog een paar keer kijken (de cloud zoekt dan net naar nieuwe potjes), daarna elke minuut
+  // niets te doen? Kort na het openen nog een paar keer kijken (de cloud zoekt dan net naar nieuwe potjes), daarna rustiger
   idle = work.ids.size ? 0 : idle + 1;
-  workT = setTimeout(followWork, work.now ? 6000 : idle > 3 ? 60000 : 8000);
+  workT = setTimeout(followWork, !watching() ? 30000 : work.now ? 6000 : idle > 3 ? 15000 : 8000);
 }
 
 // Ingepakt (gzip) is een analyse ongeveer vier keer zo klein
@@ -135,6 +140,7 @@ async function localItems(user) {
   const out = [];
   const mine = a => colorOf(a, user) || (a.source === 'pgn' && !USERS.some(u => colorOf(a, u)));
   for (const a of await store.fullAnalyses()) if (a.positions && a.pgn && mine(a)) out.push({ kind: 'analysis', id: a.id, t: analysisAt(a), value: a });
+  for (const g of store.foundGames(user)) out.push({ kind: 'game', id: g.id, t: Math.floor(g.endTime), value: g });
   for (const f of (await favorites()).values()) if (f.game.source === 'pgn' || colorOf(f.game, user)) out.push({ kind: 'fav', id: f.id, t: favAt(f), value: f });
   for (const [id, t] of Object.entries(goneFavorites())) out.push({ kind: 'fav', id, t, gone: 1 });
   for (const g of savedGames()) out.push({ kind: 'live', id: g.id, t: liveAt(g), value: g });
@@ -153,7 +159,7 @@ async function pull(acc, marks) {
     if (!still(acc)) return news;
     more = r.more;
     if (r.calc) set({ calc: r.calc });
-    const got = { analysis: [], fav: [], live: [], pref: [], doc: [] };
+    const got = { analysis: [], game: [], fav: [], live: [], pref: [], doc: [] };
     for (const x of r.items) {
       if (x.data === null && !x.gone) { marks.known[`${x.kind} ${x.id}`] = x.t; continue; } // van dit apparaat zelf
       try { got[x.kind]?.push({ ...x, value: x.gone ? null : await unpack(x.data) }); } catch (e) { console.warn('Uit de cloud lezen', x.id, e); }
@@ -162,6 +168,7 @@ async function pull(acc, marks) {
     const fresh = got.analysis.filter(x => x.value?.id === x.id && x.value.pgn && x.value.positions && !(have.has(x.id) && !have.get(x.id).summaryOnly && analysisAt(have.get(x.id)) >= x.t));
     if (!still(acc)) return news;
     if (fresh.length) await store.putAnalyses(fresh.map(x => x.value));
+    store.keepFound(got.game.filter(x => x.value?.id === x.id).map(x => x.value));
     const favs = got.fav.filter(x => !x.gone).map(x => x.value);
     if (favs.length) await importFavorites(favs, true);
     if (got.fav.some(x => x.gone)) await dropFavorites(got.fav.filter(x => x.gone));
@@ -235,6 +242,7 @@ async function push(acc, marks) {
 const still = acc => { const a = account(); return !!a?.on && a.user === acc.user && a.user === me(); };
 let running = null;
 let want = false;
+let wantNow = false;
 export function sync() {
   if (!isOn()) return Promise.resolve();
   if (running) { want = true; return running; }
@@ -251,7 +259,15 @@ export function sync() {
     };
     try {
       // maar één tabblad tegelijk; de andere tabbladen krijgen het via de gedeelde opslag
-      if (navigator.locks) await navigator.locks.request('schaakanalyse-cloud', round); else await round();
+      let got = false;
+      const go = () => { got = true; return round(); };
+      if (!navigator.locks) await round();
+      else {
+        // een tabblad dat de telefoon heeft stilgezet kan het slot vasthouden: daar wachten we niet eeuwig op
+        const stop = new AbortController();
+        const t = setTimeout(() => stop.abort(), 20000);
+        try { await navigator.locks.request('schaakanalyse-cloud', { signal: stop.signal }, go); } catch (e) { if (got) throw e; await round(); } finally { clearTimeout(t); }
+      }
       set({ busy: false, at: Date.now(), left: 0 });
     } catch (e) {
       console.warn('Cloud', e);
@@ -259,14 +275,22 @@ export function sync() {
     }
     if (news) for (const cb of [...newsSubs]) cb();
     if (!work.ids.size) followWork();
-  })().finally(() => { running = null; if (want) { want = false; soon(); } });
+  })().finally(() => { running = null; if (want) { const now = wantNow; want = wantNow = false; soon(now); } });
   return running;
 }
 // Even wachten op de cloud, maar nooit lang: dan gaan we zonder verder
 export const settle = ms => (isOn() ? Promise.race([sync(), new Promise(r => setTimeout(r, ms))]) : Promise.resolve());
 
+// Een potje gaat meteen; kleine dingen (keuzes, oefeningen) wachten even, zodat ze samen gaan
 let soonT = 0;
-function soon(ms = 4000) { clearTimeout(soonT); soonT = setTimeout(sync, ms); }
+let hurry = false;
+function soon(now = false) {
+  if (running) { want = true; wantNow ||= now; return; }
+  hurry ||= now;
+  clearTimeout(soonT);
+  soonT = setTimeout(flush, hurry ? 50 : 4000);
+}
+function flush() { clearTimeout(soonT); soonT = 0; hurry = false; return sync(); }
 
 // Aanzetten met de code. Gooit een fout met uitleg als het niet lukt.
 export async function turnOn(code) {
@@ -302,8 +326,8 @@ async function flushOther(old) {
 export function turnOff() { write('sa.cloud', { ...account(), on: false }); set({ error: null }); }
 
 export function startCloud() {
-  store.onChanged(() => { if (isOn()) soon(); });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { idle = 0; sync(); followWork(); } else if (soonT) { clearTimeout(soonT); sync(); } });
+  store.onChanged(now => { if (isOn()) soon(now); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { idle = 0; sync(); followWork(); } else if (soonT) flush(); });
   window.addEventListener('online', sync);
   window.addEventListener('hashchange', () => setTimeout(followWork, 300));
   setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 5 * 60 * 1000);

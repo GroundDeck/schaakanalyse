@@ -1,15 +1,16 @@
 // Cloudopslag van Mijn Schaakanalyse: bewaart per gebruiker losse onderdelen (potjes, favorieten, voortgang) in D1.
 // GET  /usage?user=..                  hoe vol de opslag zit en hoeveel een potje gemiddeld inneemt
-// GET  /calc?user=..                   welk potje van jou nu berekend wordt en welke nog wachten
+// GET  /calc?user=..                   welk potje van jou nu berekend wordt, welke nog wachten, en het nieuwste volgnummer (rev)
 // GET  /items?user=..&since=..&dev=..   alles wat na volgnummer `since` is bewaard, in stukken van PAGE
 // POST /items?user=..&dev=..            [{ kind, id, t, gone?, data?, base? }]; geeft terug wat is aangenomen
 // Met base (volgnummer waarop je verder werkt) telt een onderdeel alleen als niemand er intussen aan zat; zonder base wint
-// de nieuwste t. De server kijkt niet in data: samenvoegen doet de app (lib/cloud-merge.js).
+// de nieuwste t. De server kijkt alleen in data bij gevonden potjes (game): samenvoegen doet de app (lib/cloud-merge.js).
 import { saveItems } from './save.js';
+import { colorOf } from '../lib/chesscom.js';
 export { Calc } from './calc.js';
 
 const PAGE = 40;
-const KINDS = new Set(['analysis', 'fav', 'live', 'pref', 'doc']);
+const KINDS = new Set(['analysis', 'game', 'fav', 'live', 'pref', 'doc']);
 const MAX_BODY = 1_200_000;
 const MAX_DATA = 600_000;
 const MAX_FAILS = 20;
@@ -58,6 +59,21 @@ async function usage(env, user) {
   return { used, limit: LIMIT, games, mine, perGame: Math.round((last.results[0].size || 10000) * extra) };
 }
 
+// Gevonden potjes die nog niet in de lijst bij chess.com staan (kind 'game'): uitpakken, zodat calc.js ze kan uitrekenen
+async function foundGames(items, user) {
+  const out = [];
+  for (const x of items) {
+    if (x.kind !== 'game' || x.gone) continue;
+    try {
+      const g = x.data.startsWith('z:')
+        ? await new Response(new Blob([Uint8Array.from(atob(x.data.slice(2)), c => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'))).json()
+        : JSON.parse(x.data);
+      if (g.id === x.id && typeof g.pgn === 'string' && Number.isFinite(g.endTime) && Number.isFinite(g.plies) && colorOf(g, user)) out.push(g);
+    } catch (e) { console.error('potje', x.id, e); }
+  }
+  return out;
+}
+
 function clean(list) {
   if (!Array.isArray(list) || !list.length || list.length > 100) return null;
   const out = [];
@@ -83,7 +99,10 @@ export default {
     try {
       const no = await refuse(req, env, user);
       if (no) return no;
-      if (url.pathname === '/calc') return json(await env.CALC.getByName('calc').progress(user));
+      if (url.pathname === '/calc') {
+        const [work, top] = await Promise.all([env.CALC.getByName('calc').progress(user), env.DB.prepare('SELECT max(rev) AS rev FROM items WHERE user = ?1').bind(user).first()]);
+        return json({ ...work, rev: top?.rev || 0 });
+      }
       if (url.pathname === '/usage') return json(await usage(env, user));
       if (req.method === 'GET') {
         const since = Math.max(0, parseInt(url.searchParams.get('since'), 10) || 0);
@@ -100,7 +119,10 @@ export default {
       let items;
       try { items = clean(JSON.parse(body)); } catch { items = null; }
       if (!items) return json({ error: 'body' }, 400);
-      return json({ saved: await saveItems(env.DB, user, dev, items) });
+      const saved = await saveItems(env.DB, user, dev, items);
+      const games = await foundGames(items, user);
+      if (games.length) ctx.waitUntil(env.CALC.getByName('calc').add(user, games).catch(e => console.error('calc', e)));
+      return json({ saved });
     } catch (e) {
       console.error(e);
       return json({ error: 'server' }, 500);
