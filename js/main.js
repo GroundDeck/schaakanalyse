@@ -1,5 +1,6 @@
 // Router + welkom + inzichten + nieuwe partij + uitleg.
 import * as store from './store.js';
+import { mountFindGame } from './find-game.js';
 import { renderReview, cleanupReview } from './review-page.js';
 import { renderTraining, cleanupTraining, warmTraining } from './training-page.js';
 import { renderLive, cleanupLive } from './live-page.js';
@@ -64,7 +65,7 @@ async function route() {
   if (parts[0] === 'live') return renderLive(app, params);
   if (parts[0] === 'inzichten') return renderInsights();
   if (parts[0] === 'briljant') return renderBrilliant(app);
-  if (parts[0] === 'pgn') return renderPgn();
+  if (parts[0] === 'pgn') return renderPgn(params);
   if (parts[0] === 'uitleg') return renderUitleg();
   if (parts[0] === 'instellingen') return renderSettings(app);
   return store.setting('user') ? renderHome(app) : renderWelcome();
@@ -181,12 +182,14 @@ async function renderInsights() {
 }
 
 // ---------- PGN plakken ----------
-function renderPgn() {
+function renderPgn(params) {
   app.innerHTML = `<div class="home"><h1>Nieuwe partij</h1>
-    <div class="muted">Je partijen van chess.com komen vanzelf in de lijst. Hier voeg je een andere partij toe.</div>
+    <div class="muted">Je partijen van chess.com komen vanzelf in de lijst. Mis je er een, of wil je een andere partij toevoegen? Dat kan hier.</div>
+    <div class="card" id="find-opp"></div>
     <a class="card link-card" href="#/live">${ICON.board}<div><b>Zet voor zet op het live bord</b><div class="muted small">Bijvoorbeeld terwijl je bij een echte partij meekijkt, ook met de camera.</div></div>${ICON.next}</a>
     <div class="card"><h2>PGN plakken</h2><p class="muted">Een partij van een andere site, of een die je hebt opgeschreven. Zet je naam bij White of Black om jouw kant te kiezen.</p><textarea id="pgn" placeholder='[White "${esc(store.setting('user') || 'Jij')}"]\n[Black "Vriend"]\n\n1. e4 e5 2. Nf3 Nc6 ...'></textarea>
     <div style="margin-top:10px"><button class="btn btn-green" id="go">Analyseer</button></div><div id="perr"></div></div></div>`;
+  mountFindGame($('#find-opp'), params.get('tegen') || '');
   $('#go').addEventListener('click', async () => {
     const pgn = $('#pgn').value.trim();
     if (!pgn) return;

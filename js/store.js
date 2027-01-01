@@ -1,7 +1,7 @@
 // Gegevens: instellingen, opgeslagen analyses (IndexedDB + optioneel de lokale server) en chess.com Public API.
 import { savedGames, mergeSaved } from './live-store.js';
 import { exportFavorites, importFavorites } from './favorites.js';
-import { toRecord, plyCount, ratingChanges } from '../lib/chesscom.js';
+import { gameId, toRecord, plyCount, ratingChanges } from '../lib/chesscom.js';
 import { refreshedReview, REVIEW_VERSION } from '../lib/analyse-game.js';
 
 export const IS_EXTENSION = typeof chrome !== 'undefined' && !!chrome.runtime?.id;
@@ -393,6 +393,24 @@ export async function ratingChangesFor(user, games) {
   return ratingChanges(recordsOf(perMonth, user));
 }
 
+// Jouw afgelopen partijen tegen deze speler, uit het archief van díe speler (nieuwste eerst). Chess.com werkt de archieven
+// per speler bij: een net gespeelde partij staat soms al bij je tegenstander terwijl hij in jouw lijst nog ontbreekt.
+// isNew = staat nog niet in je eigen (bewaarde) lijst, terwijl die wel zo ver teruggaat.
+export async function gamesAgainst(opponent, user = setting('user')) {
+  const me = user.toLowerCase();
+  const list = [...(await archives(opponent, 45000, true))].reverse().slice(0, 3);
+  const out = [];
+  for (const url of list) {
+    if (out.length && monthClosed(url)) break; // rond de maandwisseling ook in de maand ervoor kijken
+    const games = (await monthGames(url, 45000, true)).filter(g => [g.white.username, g.black.username].some(n => n?.toLowerCase() === me));
+    out.push(...recordsOf([games], user));
+  }
+  const own = await cachedRecentGames(user).catch(() => null);
+  const have = new Set(own?.map(g => g.id));
+  return out.filter(g => g.plies > 0).sort((a, b) => b.endTime - a.endTime)
+    .map(g => ({ ...g, isNew: !!own && !have.has(g.id) && g.endTime > own.at(-1).endTime }));
+}
+
 // Zoek een afgelopen partij op ID in de openbare archieven van de spelers.
 // Lopende partijen staan daar niet in, dus die kunnen bewust niet geanalyseerd worden (fair play).
 export async function findGame(numId, users = []) {
@@ -406,7 +424,7 @@ export async function findGame(numId, users = []) {
     try { list = [...(await archives(u, 45000, true))].reverse().slice(0, 12); } catch { continue; }
     for (const url of list) {
       const games = await monthGames(url, 45000, true);
-      const g = games.find(x => (x.url || '').endsWith('/' + numId));
+      const g = games.find(x => (x.url || '').endsWith('/' + numId) || gameId(x) === 'cc-' + numId);
       if (g) {
         const rec = toRecord(g, order.includes(me.toLowerCase()) && [g.white.username, g.black.username].some(n => n.toLowerCase() === me.toLowerCase()) ? me : u);
         rec.plies = plyCount(g.pgn);

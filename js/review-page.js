@@ -116,7 +116,7 @@ export async function renderReview(root, id, params, opts = {}) {
       release();
       body.innerHTML = `<div class="big-msg"><h2>Partij niet gevonden</h2><p>Deze partij staat (nog) niet in de openbare archieven van chess.com.</p>
         <p class="muted">Is de partij nog bezig? Analyse werkt alleen voor afgelopen partijen: hulp van een engine tijdens een partij is valsspelen. Net afgelopen? Probeer het over een minuutje opnieuw.</p>
-        <p><a class="btn btn-green" href="#/">Naar mijn partijen</a></p></div>`;
+        <p><a class="btn btn-green" href="#/">Naar mijn partijen</a> <a class="btn" href="#/pgn">Zoek via je tegenstander</a></p></div>`;
       return;
     }
     const practice = rec.pgn.includes(PRACTICE_EVENT);
