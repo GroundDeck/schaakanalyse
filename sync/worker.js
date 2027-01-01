@@ -1,5 +1,6 @@
 // Cloudopslag van Mijn Schaakanalyse: bewaart per gebruiker losse onderdelen (potjes, favorieten, voortgang) in D1.
 // GET  /usage?user=..                  hoe vol de opslag zit en hoeveel een potje gemiddeld inneemt
+// GET  /calc?user=..                   welk potje van jou nu berekend wordt en welke nog wachten
 // GET  /items?user=..&since=..&dev=..   alles wat na volgnummer `since` is bewaard, in stukken van PAGE
 // POST /items?user=..&dev=..            [{ kind, id, t, gone?, data?, base? }]; geeft terug wat is aangenomen
 // Met base (volgnummer waarop je verder werkt) telt een onderdeel alleen als niemand er intussen aan zat; zonder base wint
@@ -76,12 +77,13 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     const url = new URL(req.url);
     if (url.pathname === '/') return json({ app: 'schaakanalyse-sync', ready: !!env.SYNC_CODE, calc: await calcStatus(env) });
-    if (!['/items', '/usage'].includes(url.pathname)) return json({ error: 'path' }, 404);
+    if (!['/items', '/usage', '/calc'].includes(url.pathname)) return json({ error: 'path' }, 404);
     const user = (url.searchParams.get('user') || '').toLowerCase();
     const dev = (url.searchParams.get('dev') || '').slice(0, 40);
     try {
       const no = await refuse(req, env, user);
       if (no) return no;
+      if (url.pathname === '/calc') return json(await env.CALC.getByName('calc').progress(user));
       if (url.pathname === '/usage') return json(await usage(env, user));
       if (req.method === 'GET') {
         const since = Math.max(0, parseInt(url.searchParams.get('since'), 10) || 0);

@@ -15,6 +15,7 @@ import * as aa from './auto-analyse.js';
 import { info, initInfo, GLOSSARY, glossaryHtml } from './glossary.js';
 import { advancedCard, renderBrilliant } from './stats-page.js';
 import { applyTheme } from './theme.js';
+import { watchVersion } from './update.js';
 import { startCloud, onNews } from './cloud.js';
 import { trackScreenHeight } from './screen-height.js';
 
@@ -212,6 +213,7 @@ initInfo();
 route();
 // eerst de potjes uit de cloud: wat een ander apparaat al berekende, hoeft hier niet meer
 startCloud().finally(() => aa.startAuto());
+watchVersion();
 onNews(() => { if (location.hash.startsWith('#/inzichten')) renderInsights(); });
 // Zodra het rustig is alvast de training klaarzetten, dan opent die pagina zonder wachten.
 const warm = () => (window.requestIdleCallback || (f => setTimeout(f, 200)))(() => warmTraining());

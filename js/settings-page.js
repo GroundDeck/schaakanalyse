@@ -9,6 +9,8 @@ import { Chessground } from '../vendor/chessground.js';
 import { attachFx } from './board-fx.js';
 import * as aa from './auto-analyse.js';
 import * as cloud from './cloud.js';
+import { VERSION } from './version.js';
+import { newest, update } from './update.js';
 
 const REPO = 'https://github.com/GroundDeck/schaakanalyse';
 const options = (list, cur) => list.map(([v, t]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${t}</option>`).join('');
@@ -46,9 +48,13 @@ export function renderSettings(app) {
     </div>
     <a class="card link-card" href="#/uitleg">${ICON.book}<div><b>Uitleg</b><div class="muted small">Wat betekenen de getallen, symbolen en letters?</div></div>${ICON.next}</a>
     <div class="card" id="backup"><h2>Back-up</h2></div>
+    <div class="card"><h2>Versie</h2><div class="set-row"><span id="ver-msg" role="status">Je gebruikt versie ${VERSION}.</span><button type="button" class="btn" id="ver-get">Nieuwste ophalen</button></div></div>
   </div>`;
   $('#backup', app).append(backupBar());
   cloudCard($('#cloud', app));
+  const say = t => { const m = $('#ver-msg', app); if (m) m.textContent = t; };
+  newest().then(v => say(v === VERSION ? `Je hebt de nieuwste versie (${v}).` : `Versie ${v} staat klaar. Je gebruikt nu ${VERSION}.`)).catch(() => {});
+  $('#ver-get', app).addEventListener('click', e => { e.currentTarget.disabled = true; say('Ophalen…'); update(); });
   const example = () => { $('#not-ex', app).innerHTML = pieceIcons({ fig: '♘f3 ♙dxe5', both: '♘Nf3 ♙dxe5', letters: 'Nf3 dxe5' }[set('notation')]); };
   example();
   const on = (sel, fn) => $(sel, app)?.addEventListener('change', e => fn(e.target));
@@ -116,8 +122,8 @@ function cloudCard(box) {
   const clock = t => new Date(t).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
   const line = s => (s.busy ? (s.left > 1 ? `Bezig met bijwerken: nog ${s.left}…` : 'Bezig met bijwerken…')
     : s.error || (s.at ? `Bijgewerkt om ${clock(s.at)}.` : ''));
-  const calcLine = c => (!c ? '' : c.error || c.ids === false || !c.at ? 'Potjes berekenen terwijl de app dicht is, lukt nu niet. Dat gebeurt dan zoals altijd als je de app opent.'
-    : `Nieuwe potjes worden ook berekend als de app dicht is. Laatst gekeken om ${clock(c.at)}${c.waiting ? `, nog ${c.waiting} te gaan` : ''}.`);
+  const calcLine = c => (cloud.working().now ? `De cloud berekent nu je potje tegen ${cloud.working().now.opponent || '?'}${cloud.working().ids.size > 1 ? `, daarna nog ${cloud.working().ids.size - 1}` : ''}.` : !c ? '' : c.error || c.ids === false || !c.at ? 'Potjes berekenen terwijl de app dicht is, lukt nu niet. Dat gebeurt dan zoals altijd als je de app opent.'
+    : `Nieuwe potjes worden ook berekend als de app dicht is. Laatst gekeken om ${clock(c.at)}${c.waiting ? `, nog ${c.waiting} te gaan (van alle gebruikers samen)` : ''}.`);
   // Vrije opslag, en hoeveel potjes daar naar schatting nog in passen
   const room = async () => {
     const u = await cloud.usage().catch(() => null);
@@ -162,6 +168,12 @@ function cloudCard(box) {
     });
   };
   draw();
+  const offWork = cloud.onWork(() => {
+    if (!box.isConnected) { offWork(); return; }
+    const el = $('#cl-calc', box);
+    if (el) el.textContent = calcLine(cloud.state().calc);
+  });
+  cloud.followWork();
   offCloud = cloud.onStatus(s => {
     if (!box.isConnected) { offCloud?.(); return; }
     if (!s.on) return;
