@@ -62,10 +62,10 @@ const MESSAGE = {
   code: 'De code klopt niet.', user: 'Deze gebruikersnaam mag de cloud niet gebruiken.', wait: 'Te vaak een verkeerde code. Probeer het over een uur opnieuw.',
   setup: 'De cloud is nog niet klaar voor gebruik.',
 };
-async function call(acc, marks, query, items = null) {
+async function call(acc, marks, query, items = null, path = 'items') {
   let r;
   try {
-    r = await fetch(`${url()}/items?user=${encodeURIComponent(acc.user)}&dev=${marks.dev}${query}`, {
+    r = await fetch(`${url()}/${path}?user=${encodeURIComponent(acc.user)}&dev=${marks.dev}${query}`, {
       method: items ? 'POST' : 'GET', cache: 'no-store', headers: { Authorization: `Bearer ${encodeURIComponent(acc.code)}` },
       ...(items ? { body: JSON.stringify(items) } : {}), ...(AbortSignal.timeout ? { signal: AbortSignal.timeout(30000) } : {}),
     });
@@ -73,6 +73,15 @@ async function call(acc, marks, query, items = null) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(MESSAGE[j.error] || `De cloud gaf een fout (${r.status}).`), { code: j.error });
   return j;
+}
+
+// Hoe vol is de cloud? { used, limit, games, mine, perGame, left: nog zoveel potjes, month: jouw potjes in de laatste 30 dagen }
+export async function usage() {
+  const acc = account();
+  const u = await call(acc, await loadMarks(acc.user), '', null, 'usage');
+  const since = Date.now() / 1000 - 30 * 86400;
+  const month = (await store.allAnalyses()).filter(a => a.endTime > since && a.source === 'chess.com' && colorOf(a, acc.user)).length;
+  return { ...u, left: Math.max(0, Math.floor((u.limit - u.used) / u.perGame)), month };
 }
 
 // Ingepakt (gzip) is een analyse ongeveer vier keer zo klein

@@ -1,4 +1,5 @@
 // Cloudopslag van Mijn Schaakanalyse: bewaart per gebruiker losse onderdelen (potjes, favorieten, voortgang) in D1.
+// GET  /usage?user=..                  hoe vol de opslag zit en hoeveel een potje gemiddeld inneemt
 // GET  /items?user=..&since=..&dev=..   alles wat na volgnummer `since` is bewaard, in stukken van PAGE
 // POST /items?user=..&dev=..            [{ kind, id, t, gone?, data?, base? }]; geeft terug wat is aangenomen
 // Met base (volgnummer waarop je verder werkt) telt een onderdeel alleen als niemand er intussen aan zat; zonder base wint
@@ -11,6 +12,7 @@ const KINDS = new Set(['analysis', 'fav', 'live', 'pref', 'doc']);
 const MAX_BODY = 1_200_000;
 const MAX_DATA = 600_000;
 const MAX_FAILS = 20;
+const LIMIT = 500_000_000; // een gratis D1-database
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Max-Age': '86400' };
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
@@ -43,6 +45,18 @@ async function refuse(req, env, user) {
 // Hoe staat het met het berekenen (sync/calc.js)? Alleen tijden en aantallen, geen namen.
 const calcStatus = async env => JSON.parse((await env.DB.prepare("SELECT v FROM status WHERE k = 'calc'").first().catch(() => null))?.v || 'null');
 
+// De opslag is van alle gebruikers samen. Een potje = het gemiddelde van je laatste 100, plus wat de database er zelf omheen nodig heeft.
+async function usage(env, user) {
+  const [all, last] = await env.DB.batch([
+    env.DB.prepare("SELECT count(CASE WHEN kind = 'analysis' THEN 1 END) AS games, count(CASE WHEN kind = 'analysis' AND user = ?1 THEN 1 END) AS mine, coalesce(sum(length(data)), 0) AS bytes FROM items").bind(user),
+    env.DB.prepare("SELECT avg(length(data)) AS size FROM (SELECT data FROM items WHERE user = ?1 AND kind = 'analysis' ORDER BY rev DESC LIMIT 100)").bind(user),
+  ]);
+  const { games, mine, bytes } = all.results[0];
+  const used = all.meta.size_after;
+  const extra = bytes > 1_000_000 ? Math.min(1.5, Math.max(1, used / bytes)) : 1.15; // bij weinig gegevens zegt de verhouding nog niets
+  return { used, limit: LIMIT, games, mine, perGame: Math.round((last.results[0].size || 10000) * extra) };
+}
+
 function clean(list) {
   if (!Array.isArray(list) || !list.length || list.length > 100) return null;
   const out = [];
@@ -62,12 +76,13 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     const url = new URL(req.url);
     if (url.pathname === '/') return json({ app: 'schaakanalyse-sync', ready: !!env.SYNC_CODE, calc: await calcStatus(env) });
-    if (url.pathname !== '/items') return json({ error: 'path' }, 404);
+    if (!['/items', '/usage'].includes(url.pathname)) return json({ error: 'path' }, 404);
     const user = (url.searchParams.get('user') || '').toLowerCase();
     const dev = (url.searchParams.get('dev') || '').slice(0, 40);
     try {
       const no = await refuse(req, env, user);
       if (no) return no;
+      if (url.pathname === '/usage') return json(await usage(env, user));
       if (req.method === 'GET') {
         const since = Math.max(0, parseInt(url.searchParams.get('since'), 10) || 0);
         // Wat dit apparaat zelf bewaarde, hoeft niet terug (behalve voortgang: daar werkt het op verder)

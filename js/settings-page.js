@@ -118,13 +118,29 @@ function cloudCard(box) {
     : s.error || (s.at ? `Bijgewerkt om ${clock(s.at)}.` : ''));
   const calcLine = c => (!c ? '' : c.error || c.ids === false || !c.at ? 'Potjes berekenen terwijl de app dicht is, lukt nu niet. Dat gebeurt dan zoals altijd als je de app opent.'
     : `Nieuwe potjes worden ook berekend als de app dicht is. Laatst gekeken om ${clock(c.at)}${c.waiting ? `, nog ${c.waiting} te gaan` : ''}.`);
+  // Vrije opslag, en hoeveel potjes daar naar schatting nog in passen
+  const room = async () => {
+    const u = await cloud.usage().catch(() => null);
+    const el = $('#cl-use', box);
+    if (!u || !el) return;
+    const mb = n => `${(n / 1e6).toLocaleString('nl-NL', { maximumFractionDigits: 1 })} MB`;
+    const about = n => Number(n.toPrecision(n < 1000 ? 1 : 2)).toLocaleString('nl-NL');
+    const months = u.month ? u.left / u.month : 0;
+    const time = months >= 24 ? `${about(Math.floor(months / 12))} jaar` : months >= 2 ? `${Math.floor(months)} maanden` : 'minder dan twee maanden';
+    el.innerHTML = `<div class="progress"><div style="width:${Math.min(100, Math.max(1, (100 * u.used) / u.limit)).toFixed(1)}%"></div></div>
+      <div><b>${mb(u.limit - u.used)} vrij</b> van ${mb(u.limit)}. Er passen nog ongeveer <b>${about(u.left)} potjes</b> in.</div>
+      <div class="muted">${u.month ? `In jouw tempo (${u.month} in de laatste 30 dagen) is dat ${time}. ` : ''}Er staan nu ${u.mine.toLocaleString('nl-NL')} potjes van jou in, van gemiddeld ${Math.round(u.perGame / 1000)} KB. De ruimte deel je met de andere gebruikers.</div>`;
+  };
+  let wasBusy = false;
   const draw = () => {
     const s = cloud.state();
     if (s.on && s.code !== 'code') {
       box.innerHTML = `<h2>Op al je apparaten</h2><p class="muted">Staat aan. Je analyses, favorieten, training en keuzes worden vanzelf gedeeld tussen de apparaten waarop je dit aanzet.</p>
         <div class="backup"><button class="btn" id="cl-now">Nu bijwerken</button><button class="btn" id="cl-off">Uitzetten op dit apparaat</button></div>
         <div id="cl-msg" class="small ${s.error ? 'err' : 'muted'}" role="status">${esc(line(s))}</div>
-        <div id="cl-calc" class="small muted">${esc(calcLine(s.calc))}</div>`;
+        <div id="cl-calc" class="small muted">${esc(calcLine(s.calc))}</div>
+        <div id="cl-use" class="small"></div>`;
+      room();
       $('#cl-now', box).addEventListener('click', () => cloud.sync());
       $('#cl-off', box).addEventListener('click', () => { cloud.turnOff(); draw(); });
       return;
@@ -153,6 +169,8 @@ function cloudCard(box) {
     const m = $('#cl-msg', box);
     m.textContent = line(s);
     $('#cl-calc', box).textContent = calcLine(s.calc);
+    if (wasBusy && !s.busy) room();
+    wasBusy = s.busy;
     m.className = `small ${s.error ? 'err' : 'muted'}`;
   });
 }
