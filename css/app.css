@@ -1520,7 +1520,12 @@ cg-board square.cam-doubt { background-color: rgba(247, 192, 69, .55); box-shado
 .op-foot { margin-top: 12px; }
 .op-lines { padding: 4px 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); column-gap: 28px; }
 .op-line { display: flex; align-items: center; gap: 10px; min-height: 48px; border-top: 1px solid var(--line); text-decoration: none; }
-.op-lines .op-line:first-child { border-top: 0; }
+.op-row { display: flex; align-items: stretch; border-top: 1px solid var(--line); }
+.op-row:first-child { border-top: 0; }
+.op-row .op-line { flex: 1; min-width: 0; border-top: 0; }
+.op-eye { flex: none; display: grid; place-items: center; width: 44px; margin-right: -10px; color: var(--text-3); }
+.op-eye svg { width: 21px; height: 21px; }
+.op-eye:hover { color: var(--green-hover); }
 .op-line:hover .nm, .op-off a:hover b { color: var(--green-hover); }
 .op-line .nm { flex: 1; min-width: 0; font-weight: 600; line-height: 1.3; }
 .op-line .tag { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--green); color: var(--ink); }

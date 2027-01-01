@@ -37,7 +37,7 @@ function buildData(analyses, openings, extra = []) {
 export async function renderOpenings(root, params, parts = []) {
   cleanupOpenings();
   // zonder iets erachter: het overzicht. De oude adressen met een stelling erin gaan naar het bord.
-  if (parts[1] !== 'bord' && !params.get('p') && !params.get('c')) return renderTrainer(root, parts[1] || 'start', parts[2]);
+  if (parts[1] !== 'bord' && !params.get('p') && !params.get('c')) return renderTrainer(root, parts[1] || 'start', parts[2], parts[3] === 'voorbeeld');
   const current = waitPage(root, `<div class="home"><h1>Openingen</h1><div class="muted">Je partijen laden…</div>${skeleton(4)}</div>`);
   const user = store.setting('user');
   let analyses;

@@ -23,11 +23,12 @@ export const myLines = (color = null) => coursesOf(myOpenings()).filter(c => !co
 const inDays = n => (n <= 0 ? 'straks nog een keer' : n === 1 ? 'morgen weer' : `over ${n} dagen weer`);
 
 export class OpeningSession extends BoardSession {
+  // teach = het voorbeeld tonen, ook als je de lijn al kent
   // next(vorige) geeft de volgende lijn (of null); mix = opwarmen of de training van vandaag
-  constructor(root, item, { next = null, mix = null, brief = false } = {}) {
+  constructor(root, item, { next = null, mix = null, brief = false, teach = undefined } = {}) {
     super(root, { title: '', icon: '', back: item.trap ? '#/openingen/valletjes' : `#/openingen/leer/${item.course}`, mix });
     this.pickNext = next;
-    this.use(item, { brief });
+    this.use(item, { brief, teach });
   }
 
   // item = een lijn uit een cursus of een valletje uit allTraps()
@@ -114,6 +115,9 @@ export class OpeningSession extends BoardSession {
     this.render(mv);
   }
 
+  // Het voorbeeld (opnieuw) bekijken, vanaf de eerste zet
+  showExample() { this.use(this.item, { teach: true }); }
+
   giveHint() {
     this.helped = true;
     this.mix?.tried();
@@ -156,7 +160,14 @@ export class OpeningSession extends BoardSession {
       this.cloud({ head: `Speel ${esc(want.san)}`, html: `${esc(want.note)}${said ? `<div class="s-said">${said}</div>` : ''}` });
     } else {
       const what = this.hint === 2 ? `Speel <b>${esc(want.san)}</b>. ${esc(want.note)}` : this.hint ? 'Zet het <b>omcirkelde stuk</b>.' : '';
-      this.cloud({ head: this.pos < 2 && !item.trap ? 'Jouw zet, uit je hoofd' : 'Wat speel je nu?', html: `${what ? `${what} ` : ''}${said || (what ? '' : esc(item.trap ? '' : item.title))}${ok && !what ? `<div class="s-said">${ok}</div>` : ''}` });
+      const start = this.pos < 2 && !item.trap;
+      let extra = null;
+      if (start && !this.hint) {
+        // weggeweest na het voorbeeld? Dan kun je het hier eerst nog eens zien
+        extra = h('<div class="line-tabs"><button type="button">Bekijk eerst het voorbeeld</button></div>');
+        $('button', extra).addEventListener('click', () => this.showExample());
+      }
+      this.cloud({ extra, head: start ? 'Jouw zet, uit je hoofd' : 'Wat speel je nu?', html: `${what ? `${what} ` : ''}${said || (what ? '' : esc(item.trap ? '' : item.title))}${ok && !what ? `<div class="s-said">${ok}</div>` : ''}` });
     }
     const before = item.trap ? item.leadMoves.map(m => m.san).slice(0, this.fen === this.base || this.pos ? undefined : -1) : [];
     const sans = [...before, ...item.moves.slice(0, this.pos).map(m => m.san)];
@@ -164,7 +175,7 @@ export class OpeningSession extends BoardSession {
     if (!this.mix) this.side();
     const small = [];
     if (!teach) small.push([ICON.bulb, 'Hint', () => this.giveHint(), { off: !mine || this.hint >= 2 }]);
-    if (!item.trap && !teach) small.push([ICON.eye, 'Voordoen', () => this.use(item, { teach: true })]);
+    if (!item.trap && !teach) small.push([ICON.eye, 'Voorbeeld', () => this.showExample()]);
     if (!this.mix) small.push([ICON.flip, 'Andere zet', () => this.tryOther(), { off: !mine || (!this.pos && !item.trap) }]);
     this.bar({ small, main: teach ? this.brief ? ['Overslaan', () => this.go()] : ['Uit je hoofd', () => this.use(item, { teach: false })] : ['Overslaan', () => this.go()] });
   }
@@ -207,6 +218,7 @@ export class OpeningSession extends BoardSession {
     }
     const res = over.clean ? 'Foutloos!' : this.miss ? `Klaar, ${this.miss} keer mis.` : 'Klaar, met een hint.';
     const small = [[ICON.retry, 'Nog eens', () => this.use(item, { teach: false })]];
+    if (!item.trap) small.push([ICON.eye, 'Voorbeeld', () => this.showExample()]);
     if (!this.mix) small.push([ICON.flip, 'Andere zet', () => this.tryOther()]);
     if (item.trap) {
       this.syncBoard({ fen: this.fen, lastMove: last });
