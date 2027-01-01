@@ -24,6 +24,7 @@ import { opponentMove, fensOf } from './opponent.js';
 import { clsIcon, goldIcon, CLS_HELP, ICON, resultIcon } from './icons.js';
 import { $, $$, h, esc as escRaw, nl, fmtClock, evalWords, evClass, figHtml as esc, sanWords, matDiff, rateDiff } from './util.js';
 import * as store from './store.js';
+import { settle } from './cloud.js';
 import { favorites, toggleFavorite, starButton, setStar, noteBox } from './favorites.js';
 import { gameOfReview } from './live-store.js';
 import { createEngine, borrowEngines, returnEngines, poolSize, LiveAnalyser } from './engine-web.js';
@@ -71,6 +72,8 @@ export async function renderReview(root, id, params, opts = {}) {
   const body = $('#pbody');
   const openingsP = store.openings(); // tegelijk met de opgeslagen analyse ophalen
   let analysis = opts.record ? null : sessionAnalyses.get(id) || await store.getAnalysis(id);
+  if (!analysis && !opts.record && id.startsWith('cc-')) { await settle(2500); analysis = await store.getAnalysis(id); } // net op een ander apparaat berekend?
+  if (!body.isConnected) return;
   const openings = await openingsP;
   let notice = opts.notice || null;
   // Stond er een andere gebruikersnaam ingesteld toen deze partij werd geanalyseerd? Dan nu vanuit jouw kant bekijken.

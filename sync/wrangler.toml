@@ -1,0 +1,14 @@
+name = "schaakanalyse-sync"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[vars]
+USERS = "elmopog,so3332,so33322" # alleen deze chess.com-namen (kleine letters) mogen de cloud gebruiken
+
+[[d1_databases]]
+binding = "DB"
+database_name = "schaakanalyse-sync"
+database_id = "WORDT-INGEVULD-BIJ-HET-LIVEZETTEN"
+
+# Geheim (niet in dit bestand): SYNC_CODE, de code die je op elk apparaat invult.

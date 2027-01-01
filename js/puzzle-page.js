@@ -1,6 +1,7 @@
 // Puzzels op je eigen niveau: per thema of door elkaar, en een snelle ronde op tijd.
 import { Chess } from '../vendor/chess.js';
 import * as store from './store.js';
+import { onDoc } from './cloud.js';
 import { $, h, esc as escRaw, figHtml as esc, pieceIcons, waitPage, skeleton } from './util.js';
 import { ICON } from './icons.js';
 import { THEMES, mainTheme, readPuzzles, startRating, nextRating, pickPuzzle, roundRating } from '../lib/puzzles.js';
@@ -26,10 +27,13 @@ const puzzles = () => {
 };
 
 // Voortgang: { rating, n, seen: [ids], themes: { thema: [goed, totaal] }, best: { minuten: aantal } }
+let open = null; // de stand waar de puzzelpagina nu mee werkt
 async function progress() {
   const p = store.setting('puzzles');
-  return { n: 0, seen: [], themes: {}, best: {}, ...p, rating: p?.rating || startRating(await store.myRating()) };
+  const rating = p?.rating || startRating(await store.myRating());
+  return (open = { n: 0, seen: [], themes: {}, best: {}, ...store.setting('puzzles'), rating });
 }
+onDoc(key => { if (key === 'puzzles' && open) Object.assign(open, store.setting('puzzles')); }); // ook op een ander apparaat geoefend
 
 export async function puzzleData() {
   const [list, prog] = await Promise.all([puzzles(), progress()]);
