@@ -152,7 +152,7 @@ async function checkNewGames(root, data, recent) {
   };
   // eerst met de bewaarde lijst (staat er dan meteen, dus niets verspringt), daarna met de verse van chess.com
   if (recent) paint(aa.state());
-  try { recent = await store.recentGames(user, 1, 0, 40000); } catch { if (!recent) return; }
+  try { recent = await store.recentGames(user, 1, 40000); } catch { if (!recent) return; }
   if (!paint(aa.state())) return;
   const unsub = aa.onChange(s => {
     if (s.saved) { have.add(s.saved.id); changed = true; }
