@@ -1581,3 +1581,14 @@ cg-board square.cam-doubt { background-color: rgba(247, 192, 69, .55); box-shado
   .day-card .mod-icon.big { width: 52px; height: 52px; font-size: 30px; }
 }
 @media (max-width: 600px) { .day-bar { margin-bottom: 6px; } .section-title:has(.btn) .hint { display: none; } }
+
+/* ---------- potje zoeken via je tegenstander ---------- */
+.find-form { display: flex; flex-wrap: wrap; gap: 8px; }
+.find-form input { flex: 1 1 200px; min-width: 0; min-height: 46px; }
+.find-form .btn { flex: none; }
+.find-list { margin-top: 10px; }
+.find-row { display: flex; text-decoration: none; align-items: center; gap: 12px; padding: 10px 0; color: inherit; border-top: 1px solid var(--line); }
+.find-row > div { flex: 1; min-width: 0; }
+.find-row > svg { flex: none; width: 20px; height: 20px; }
+.find-row:hover { background: var(--panel-2); }
+.find-new { color: var(--green-hover); font-weight: 700; font-size: 13px; }

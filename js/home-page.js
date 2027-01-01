@@ -10,6 +10,7 @@ import { graphSvg } from './board-ui.js';
 import { miniBoardHtml, endPosition, lazyMiniBoards } from './mini-board.js';
 import { paintDashboard } from './dashboard.js';
 import * as aa from './auto-analyse.js';
+import { isPlayerName } from './find-game.js';
 import { favorites, toggleFavorite, onFavorites, starButton, setStar, noteBox } from './favorites.js';
 
 const WIDE = matchMedia('(min-width: 901px)'); // gelijk aan .games-page in css/app.css: vanaf hier staat het voorbeeld ernaast
@@ -18,6 +19,7 @@ const KEY_MOMENTS = ['blunder', 'mistake', 'miss', ...SPECIAL];
 let monthsShown = 1;
 let homeLoadedAt = 0;
 let fromGame = 0; // scrollstand van de lijst toen je een partij opende: bij terugkomst sta je weer daar
+let askedRefresh = false; // zelf op verversen gedrukt: komt er niets nieuws, dan wijzen we op zoeken via je tegenstander
 let selected = null; // id van de partij in het voorbeeld (blijft staan als je terugkomt)
 // zoeken en filters (blijven staan als de lijst opnieuw getekend wordt)
 const NO_FILTER = { fav: false, q: '', result: '', speed: '', color: '', moves: '' };
@@ -84,7 +86,9 @@ export async function renderHome(app) {
   ]);
   if (!current()) return; // intussen al naar een andere pagina
   app.innerHTML = shell();
-  $('#refresh', app).addEventListener('click', () => refreshHome(app));
+  const asked = askedRefresh;
+  askedRefresh = false;
+  $('#refresh', app).addEventListener('click', () => { askedRefresh = true; refreshHome(app); });
   const box = $('#games', app);
   const pend = $('#pend', app);
   const spin = $('#refresh', app);
@@ -108,7 +112,7 @@ export async function renderHome(app) {
     return;
   }
   if (!box.isConnected) return; // intussen al naar een andere pagina
-  if (!games.length) { box.innerHTML = '<div class="muted">Geen partijen gevonden.</div>'; return; }
+  if (!games.length) { box.innerHTML = '<div class="muted">Geen partijen gevonden. <a class="linkbtn" href="#/pgn">Zoek via je tegenstander</a></div>'; return; }
 
   // Een partij die je via de extensie opende, kan al geanalyseerd zijn voordat hij in je eigen lijst bij chess.com staat
   // (hij is dan bij je tegenstander gevonden): die zetten we er zelf bij.
@@ -310,11 +314,22 @@ export async function renderHome(app) {
 
   // ---------- kaarten ----------
   let io = null;
+  let nothingNew = false;
+  // Staat je potje er (nog) niet bij? Dan is het vaak al te vinden bij je tegenstander.
+  const missHint = n => {
+    const q = filters.q;
+    if (q) {
+      const known = games.some(g => opponentOf(g)?.name?.toLowerCase() === q.toLowerCase());
+      return isPlayerName(q) && (!n || known) ? `<span>Potje niet erbij? <a class="linkbtn" href="#/pgn?tegen=${encodeURIComponent(q)}">Zoek bij ${esc(q)} op chess.com</a></span>` : '';
+    }
+    return nothingNew && !filters.fav ? '<span>Niets nieuws. Mis je een potje? <a class="linkbtn" href="#/pgn">Zoek via je tegenstander</a></span>' : '';
+  };
   const paintInfo = (n, total) => {
     const fi = $('#f-info', filterBar);
     const others = Object.entries(filters).some(([k, v]) => k !== 'fav' && v);
     const count = !filters.fav ? `${n} van ${total} partijen` : others ? `${n} van ${favs.size} favorieten` : `${n} ${n === 1 ? 'favoriet' : 'favorieten'}`;
-    fi.innerHTML = filters.fav || others ? `${count} <button type="button" class="linkbtn" id="f-reset">Filters wissen</button>` : '';
+    fi.innerHTML = filters.fav || others ? `${count} <button type="button" class="linkbtn" id="f-reset">Filters wissen</button> ` : '';
+    fi.insertAdjacentHTML('beforeend', missHint(n));
     $('#f-reset', fi)?.addEventListener('click', () => { filters = { ...NO_FILTER }; paintFilters(); paint(); });
   };
   const paint = (s = aa.state()) => {
@@ -461,7 +476,11 @@ export async function renderHome(app) {
       const newChanges = ratingChanges(fresh);
       fresh = withAnalysed(fresh);
       const key = list => list.map(g => `${g.id}:${g.outcome}`).join();
-      if (key(fresh) === key(games)) { loadRatings(); return; }
+      if (key(fresh) === key(games)) {
+        if (asked) { nothingNew = true; const all = pool(); paintInfo(all.filter(matches).length, all.length); }
+        loadRatings();
+        return;
+      }
       if (selected === games[0]?.id) selected = null; // stond je op de nieuwste, dan nu weer op de nieuwste
       games = fresh;
       changes = newChanges;
