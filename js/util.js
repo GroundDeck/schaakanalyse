@@ -93,6 +93,16 @@ export function pieceIcons(html) {
 }
 // Zoveel punten aan stukken meer op het bord. Met een pion erbij, zodat het niet op een ratingverschil lijkt.
 export const matDiff = diff => (diff > 0 ? `<span class="matdiff" title="${diff} ${diff === 1 ? 'punt' : 'punten'} aan stukken meer op het bord">${pieceIcons('♙')}+${diff}</span>` : '');
+// Hetzelfde, maar met de stukken erbij: wat deze kant meer heeft dan de ander, en wie er in punten voor staat (bij de oefeningen)
+const PIECES_NL = { q: 'dames', r: 'torens', b: 'lopers', n: 'paarden', p: 'pionnen' };
+export function extraHtml(extra, diff) {
+  if (!extra) return '';
+  const groups = [...new Set(extra)].map(p => [p, extra.split(p).length - 1]);
+  const words = groups.map(([p, n]) => (n > 1 ? `${n} ${PIECES_NL[p]}` : PIECE_NL[p])).join(', ');
+  const svg = p => `<svg class="pc" aria-hidden="true"><use href="#pc-${p}"/></svg>`;
+  const title = `Heeft meer dan de ander: ${words}${diff > 0 ? `. Samen ${diff} ${diff === 1 ? 'punt' : 'punten'} voor` : ''}`;
+  return `<span class="matdiff extra" role="img" aria-label="${title}" title="${title}">${groups.map(([p, n]) => `<i>${svg(p).repeat(n)}</i>`).join('')}${diff > 0 ? `<b>+${diff}</b>` : ''}</span>`;
+}
 // Ratingverschil door een partij: +8, −7 of ±0 (leeg als het onbekend is)
 export const rateDiff = d => (Number.isFinite(d) ? `<b class="rdiff ${d > 0 ? 'up' : d < 0 ? 'down' : ''}" title="Verschil in rating door deze partij">${d > 0 ? '+' : d < 0 ? '−' : '±'}${Math.abs(d)}</b>` : '');
 

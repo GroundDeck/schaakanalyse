@@ -362,7 +362,6 @@ export class PuzzleSession extends BoardSession {
       fen: z.chess.fen(), lastMove: last && [last.from, last.to], shapes,
       movableColor: z.busy || z.solved ? undefined : z.color === 'w' ? 'white' : 'black',
     });
-    this.bars();
     const body = $('#pbody', this.root);
     body.innerHTML = '';
     const hist = z.chess.history();
