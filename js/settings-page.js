@@ -113,14 +113,18 @@ function cloudCard(box) {
   offCloud?.();
   box.hidden = !cloud.canUse();
   if (box.hidden) return;
+  const clock = t => new Date(t).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
   const line = s => (s.busy ? (s.left > 1 ? `Bezig met bijwerken: nog ${s.left}…` : 'Bezig met bijwerken…')
-    : s.error || (s.at ? `Bijgewerkt om ${new Date(s.at).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' })}.` : ''));
+    : s.error || (s.at ? `Bijgewerkt om ${clock(s.at)}.` : ''));
+  const calcLine = c => (!c ? '' : c.error || c.ids === false || !c.at ? 'Potjes berekenen terwijl de app dicht is, lukt nu niet. Dat gebeurt dan zoals altijd als je de app opent.'
+    : `Nieuwe potjes worden ook berekend als de app dicht is. Laatst gekeken om ${clock(c.at)}${c.waiting ? `, nog ${c.waiting} te gaan` : ''}.`);
   const draw = () => {
     const s = cloud.state();
     if (s.on && s.code !== 'code') {
       box.innerHTML = `<h2>Op al je apparaten</h2><p class="muted">Staat aan. Je analyses, favorieten, training en keuzes worden vanzelf gedeeld tussen de apparaten waarop je dit aanzet.</p>
         <div class="backup"><button class="btn" id="cl-now">Nu bijwerken</button><button class="btn" id="cl-off">Uitzetten op dit apparaat</button></div>
-        <div id="cl-msg" class="small ${s.error ? 'err' : 'muted'}" role="status">${esc(line(s))}</div>`;
+        <div id="cl-msg" class="small ${s.error ? 'err' : 'muted'}" role="status">${esc(line(s))}</div>
+        <div id="cl-calc" class="small muted">${esc(calcLine(s.calc))}</div>`;
       $('#cl-now', box).addEventListener('click', () => cloud.sync());
       $('#cl-off', box).addEventListener('click', () => { cloud.turnOff(); draw(); });
       return;
@@ -148,6 +152,7 @@ function cloudCard(box) {
     if (!$('#cl-now', box) || s.code === 'code') { draw(); return; }
     const m = $('#cl-msg', box);
     m.textContent = line(s);
+    $('#cl-calc', box).textContent = calcLine(s.calc);
     m.className = `small ${s.error ? 'err' : 'muted'}`;
   });
 }
