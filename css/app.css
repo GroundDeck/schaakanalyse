@@ -1582,6 +1582,9 @@ cg-board square.cam-doubt { background-color: rgba(247, 192, 69, .55); box-shado
 }
 @media (max-width: 600px) { .day-bar { margin-bottom: 6px; } .section-title:has(.btn) .hint { display: none; } }
 
+#cl-use .progress { margin: 14px 0 8px; }
+#cl-use .muted { margin-top: 4px; }
+
 /* ---------- potje zoeken via je tegenstander ---------- */
 .find-form { display: flex; flex-wrap: wrap; gap: 8px; }
 .find-form input { flex: 1 1 200px; min-width: 0; min-height: 46px; }
