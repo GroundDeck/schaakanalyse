@@ -13,7 +13,9 @@ import { CLS, TAG_LABEL } from '../lib/review.js';
 import { clsIcon, ICON } from './icons.js';
 import * as aa from './auto-analyse.js';
 import { info, initInfo, GLOSSARY, glossaryHtml } from './glossary.js';
-import { advancedCard, renderBrilliant } from './stats-page.js';
+import { advancedCard } from './stats-page.js';
+import { accuracyChart } from './accuracy-chart.js';
+import { renderBrilliant } from './gems-page.js';
 import { applyTheme } from './theme.js';
 import { watchVersion } from './update.js';
 import { startCloud, onNews } from './cloud.js';
@@ -151,9 +153,6 @@ async function renderInsights() {
   const phase = ph => { const v = items.map(i => i.phaseAcc[ph]).filter(x => x !== undefined); return v.length ? (v.reduce((a, b) => a + b, 0) / v.length).toFixed(0) : '–'; };
   const stalemates = items.filter(i => i.how === 'stalemate').length;
   const timeouts = items.filter(i => i.outcome === 'loss' && i.how === 'timeout').length;
-  // nauwkeurigheid per partij
-  const W = 900, H = 160;
-  const pts = items.map((it, i) => it.acc === null ? null : `${(i / Math.max(1, n - 1)) * W},${H - (it.acc / 100) * H}`).filter(Boolean).join(' ');
   root.innerHTML = `<h1>Inzichten</h1><div class="muted">Over ${n} geanalyseerde partijen${store.IS_EXTENSION ? ' (in deze browser)' : ''}.</div>
     <div class="card"><div class="stats-grid">
       <div class="stat"><div class="v">${wins} / ${draws} / ${losses}</div><div class="l">winst / remise / verlies</div></div>
@@ -165,20 +164,17 @@ async function renderInsights() {
       <div class="stat"><div class="v">${timeouts}</div><div class="l">verloren op tijd</div></div>
       <div class="stat"><div class="v">${phase('opening')} / ${phase('middlegame')} / ${phase('endgame')}</div><div class="l">nauwkeurigheid opening / midden / eind</div></div>
     </div></div>
-    <div class="card"><div class="section-title">Nauwkeurigheid per partij ${info('accuracy')}</div>
-      <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:${H}px;background:var(--panel-2);border-radius:6px;margin-top:8px" preserveAspectRatio="none">
-        <line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="#555" stroke-dasharray="4 4"/>
-        <polyline points="${pts}" fill="none" stroke="var(--green)" stroke-width="2.5"/></svg>
-      <div class="muted" style="font-size:12px">Links oud, rechts nieuw. Middenlijn = 50%.</div></div>
+    <div class="card" id="acc-chart"></div>
     <div class="card"><div class="section-title">Waar gaat het mis? (totaal)</div><div class="bars" style="margin-top:10px">
       ${tagRows.map(([t, c]) => `<div class="bar"><span>${esc(TAG_LABEL[t] || t)}</span><div class="track"><div style="width:${(100 * c / maxTag).toFixed(0)}%"></div></div><b>${c}</b></div>`).join('')}
     </div></div>
     <div class="card"><div class="section-title">Alle zetten (jij)</div><div class="bars" style="margin-top:10px">
       ${['brilliant', 'great', 'tricky', 'book', 'best', 'excellent', 'good', 'inaccuracy', 'mistake', 'miss', 'blunder'].map(k => `<div class="bar"><span style="display:flex;gap:8px;align-items:center">${clsIcon(k, 18)} ${CLS[k].label}</span><div class="track"><div style="background:${CLS[k].color};width:${(100 * sum(k) / Math.max(1, ...['best', 'good', 'excellent', 'blunder'].map(sum))).toFixed(0)}%"></div></div><b>${sum(k)}</b></div>`).join('')}
     </div></div>`;
+  accuracyChart($('#acc-chart', root), items.filter(i => i.acc !== null));
   const gems = sum('brilliant');
   $('.card', root).after(
-    h(`<a class="card gem-link" href="#/briljant">${clsIcon('brilliant', 34)}<div><b>${gems ? `${gems} briljante ${gems === 1 ? 'zet' : 'zetten'}` : 'Briljante zetten'}</b><div class="muted small">Bekijk je verzameling mooiste zetten</div></div><span class="go">${ICON.next}</span></a>`),
+    h(`<a class="card gem-link" href="#/briljant">${clsIcon('brilliant', 34)}<div><b>${gems ? `${gems} briljante ${gems === 1 ? 'zet' : 'zetten'}` : 'Briljante zetten'}</b><div class="muted small">Ook je geweldige, speciale en lastige zetten</div></div><span class="go">${ICON.next}</span></a>`),
     advancedCard(all),
   );
 }
