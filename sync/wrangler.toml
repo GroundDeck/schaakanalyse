@@ -23,6 +23,8 @@ new_sqlite_classes = ["Calc"]
 # Stockfish kent ook Node; die takken zijn hier nooit aan de beurt
 [define]
 __filename = "'stockfish.js'"
+"global.process" = "undefined"
+"globalThis.process" = "undefined"
 
 [alias]
 "fs" = "./leeg.js"
