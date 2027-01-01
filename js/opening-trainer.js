@@ -1,5 +1,5 @@
 // Openingen: het overzicht van alle openingen (#/openingen), een pagina per opening (#/openingen/leer/<id>), de valletjes
-// (#/openingen/valletjes) en het oefenen zelf (#/openingen/trainer/<lijn, opening, valletje of "alles">).
+// (#/openingen/valletjes) en het oefenen zelf (#/openingen/trainer/<lijn, opening, valletje of "alles">). Met /voorbeeld erachter begint een lijn met het voorbeeld.
 import * as store from './store.js';
 import { $, $$, esc as escRaw, figHtml as esc, waitPage, skeleton } from './util.js';
 import { ICON } from './icons.js';
@@ -23,7 +23,7 @@ async function myGames() {
 }
 
 // page: 'start' | 'leer' | 'valletjes' | 'trainer'
-export async function renderTrainer(root, page, id) {
+export async function renderTrainer(root, page, id, example = false) {
   cleanupTrainer();
   const current = waitPage(root, `<div class="home"><h1>Openingen</h1>${skeleton(4)}</div>`);
   const games = await myGames();
@@ -46,7 +46,7 @@ export async function renderTrainer(root, page, id) {
     const rest = [...traps.slice(at + 1), ...traps.slice(0, at)];
     return rest.find(t => !openingProgress()[t.id]) || rest[0];
   };
-  active = new OpeningSession(root, item, { next });
+  active = new OpeningSession(root, item, { next, teach: example && !item.trap ? true : undefined });
 }
 
 // Waar wijk je het vaakst af van je eigen opening? Per stelling geteld, met hoe die partijen afliepen.
@@ -75,7 +75,7 @@ const begun = (prog, c) => c.lines.some(l => prog[l.id]);
 
 const lineRow = (l, prog, counts) => {
   const seen = seenIn(l, counts, true);
-  return `<a class="op-line" href="#/openingen/trainer/${l.id}"><span class="nm">${esc(l.title)}</span>${seen ? `<span class="muted small">${seen}× gehad</span>` : ''}${stateOf(prog, l.id) === 'due' ? '<span class="tag">herhalen</span>' : ''}${dots(prog, l)}</a>`;
+  return `<div class="op-row"><a class="op-line" href="#/openingen/trainer/${l.id}"><span class="nm">${esc(l.title)}</span>${seen ? `<span class="muted small">${seen}× gehad</span>` : ''}${stateOf(prog, l.id) === 'due' ? '<span class="tag">herhalen</span>' : ''}${dots(prog, l)}</a><a class="op-eye" href="#/openingen/trainer/${l.id}/voorbeeld" aria-label="Voorbeeld bekijken: ${escRaw(l.title)}" title="Voorbeeld bekijken">${ICON.eye}</a></div>`;
 };
 const trapRow = (t, prog) => `<a class="op-line" href="#/openingen/trainer/${t.id}"><span class="colordot ${t.color}"></span><span class="nm">${esc(t.title)}</span>${dots(prog, t)}</a>`;
 
