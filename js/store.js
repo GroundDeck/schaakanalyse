@@ -1,7 +1,7 @@
 // Gegevens: instellingen, opgeslagen analyses (IndexedDB + optioneel de lokale server) en chess.com Public API.
 import { savedGames, mergeSaved } from './live-store.js';
 import { exportFavorites, importFavorites } from './favorites.js';
-import { gameId, toRecord, plyCount, ratingChanges } from '../lib/chesscom.js';
+import { colorOf, gameId, toRecord, plyCount, ratingChanges } from '../lib/chesscom.js';
 import { refreshedReview, REVIEW_VERSION } from '../lib/analyse-game.js';
 
 export const IS_EXTENSION = typeof chrome !== 'undefined' && !!chrome.runtime?.id;
@@ -27,10 +27,10 @@ export function setSetting(key, value) {
 }
 
 export const sharedAt = () => JSON.parse(localStorage.getItem('sa.sharedAt') || '{}'); // wanneer je een keuze wijzigde
-// cb() als er hier iets is bewaard dat naar de cloud kan
+// cb(meteen) als er hier iets is bewaard dat naar de cloud kan; meteen = een potje, dat hoort direct op je andere apparaten
 const changeSubs = new Set();
 export function onChanged(cb) { changeSubs.add(cb); }
-export function changed() { for (const cb of changeSubs) cb(); }
+export function changed(now = false) { for (const cb of changeSubs) cb(now); }
 
 // ---------- IndexedDB ----------
 let dbp = null;
@@ -76,9 +76,9 @@ export async function getAnalysis(id) {
 
 export async function saveAnalysis(a) {
   await idb('readwrite', s => s.put(a)).catch(e => console.warn('IndexedDB', e));
-  mem?.then(m => m.set(a.id, a));
+  await mem?.then(m => m.set(a.id, a));
   tabs?.postMessage('changed');
-  changed();
+  changed(true);
   if (await server()) {
     fetch('/api/analyses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(a) }).catch(() => {});
   }
@@ -435,6 +435,31 @@ export async function gamesAgainst(opponent, user = setting('user')) {
   const have = new Set(own?.map(g => g.id));
   return out.filter(g => g.plies > 0).sort((a, b) => b.endTime - a.endTime)
     .map(g => ({ ...g, isNew: !!own && !have.has(g.id) && g.endTime > own.at(-1).endTime }));
+}
+
+// ---------- gevonden potjes ----------
+// Bij je tegenstander gevonden, terwijl chess.com ze nog niet in jouw lijst heeft. We bewaren ze zelf: dan staan ze meteen tussen je
+// partijen en in de cloud, die ze ook uitrekent als je de app sluit (sync/calc.js).
+const FOUND_MAX = 40;
+const readFound = () => JSON.parse(localStorage.getItem('sa.found') || '[]');
+export const foundGames = (user = setting('user')) => readFound().filter(g => colorOf(g, user));
+// Ook gebruikt voor wat uit de cloud komt. true = er zat iets nieuws bij
+export function keepFound(list) {
+  const old = readFound();
+  const have = new Set(old.map(g => g.id));
+  const add = list.filter(g => g?.id && g.pgn && !have.has(g.id));
+  if (!add.length) return false;
+  try { localStorage.setItem('sa.found', JSON.stringify([...add, ...old].sort((a, b) => b.endTime - a.endTime).slice(0, FOUND_MAX))); } catch (e) { console.warn('Gevonden potje bewaren', e); return false; }
+  return true;
+}
+// Alleen potjes van jou die in je eigen lijst ontbreken
+export async function addFound(list) {
+  const user = setting('user');
+  const own = await cachedRecentGames(user, 2).catch(() => null);
+  const have = new Set(own?.map(g => g.id));
+  const since = own?.at(-1).endTime ?? Date.now() / 1000 - 30 * 86400;
+  const add = list.filter(g => colorOf(g, user) && !have.has(g.id) && g.endTime > since).map(({ isNew, ...g }) => g);
+  if (keepFound(add)) changed(true);
 }
 
 // Zoek een afgelopen partij op ID in de openbare archieven van de spelers.
